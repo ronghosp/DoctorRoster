@@ -126,20 +126,23 @@
       document.querySelectorAll('.ed').forEach(b => b.classList.toggle('hidden', !can('admin', 'editor')));
       fillMonthSelects();
       await loadMonth($('mSel').value);
-      go(location.hash.slice(1) || 'roster');
+      go(location.hash.slice(1) || 'day');
     });
   }
 
   // ===================== NAV =====================
-  const TITLES = { roster: 'ตารางเวรรายเดือน', summary: 'สรุปค่าตอบแทน', settings: 'ตั้งค่า', users: 'ผู้ใช้งาน', help: 'วิธีใช้' };
+  const TITLES = { pool: 'แพทย์ประจำเดือน', day: 'เวรในเวลา (A–S)', roster: 'เวรนอกเวลา (T–Z)', summary: 'สรุปค่าตอบแทน', settings: 'ตั้งค่า', users: 'ผู้ใช้งาน', help: 'วิธีใช้' };
   function go(p) {
-    if (!TITLES[p] || (['settings', 'users'].includes(p) && !can('admin'))) p = 'roster';
+    if (!TITLES[p] || (['settings', 'users'].includes(p) && !can('admin'))) p = 'day';
     S.page = p; location.hash = p;
     document.querySelectorAll('.page').forEach(x => x.classList.add('hidden'));
     $('p-' + p).classList.remove('hidden');
     document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.p === p));
     $('ptitle').textContent = TITLES[p];
     closeSide();
+    document.querySelector('.top .mon').classList.toggle('hidden', !['pool', 'day', 'roster'].includes(p));
+    if (p === 'pool') drawPool();
+    if (p === 'day') drawDay();
     if (p === 'summary') { $('sMon').value = $('mSel').value; renderSummary(); }
     if (p === 'settings') renderSettings();
     if (p === 'users') loadUsers();
@@ -182,11 +185,29 @@
 
   async function loadMonth(k) {
     const d = await api('getMonth', { month: k });
+    let pool = null;
+    if (!d) pool = await prevPool(k);
     S.cur = d || { month: k, days: {}, holidays: autoHolidays(k), note: '', isNew: true };
-    S.cur.days = S.cur.days || {};
+    normMonth(S.cur, pool);
     S.dirty = false;
-    renderGrid();
+    renderAll();
   }
+  async function prevPool(k) {
+    const prev = S.months.map(x => x.month).filter(x => x < k).sort().pop();
+    if (!prev) return null;
+    try { const pm = await api('getMonth', { month: prev }); if (pm && pm.pool && pm.pool.length) return pm.pool.map(p => ({ name: p.name, on: p.on !== false })); } catch (e) { }
+    return null;
+  }
+  function normMonth(m, pool) {
+    m.days = m.days || {}; m.dayDays = m.dayDays || {}; m.leave = m.leave || {};
+    if (!m.pool || !m.pool.length) m.pool = pool || S.settings.doctors.map(n => ({ name: n, on: true }));
+    const seen = new Set(m.pool.map(p => p.name));
+    [m.days, m.dayDays].forEach(o => Object.values(o).forEach(r => Object.values(r).forEach(n => { if (n && !seen.has(n)) { seen.add(n); m.pool.push({ name: n, on: true }); } })));
+    Object.keys(m.leave).forEach(n => { if (!seen.has(n)) { seen.add(n); m.pool.push({ name: n, on: true }); } });
+  }
+  function renderAll() { renderGrid(); drawPool(); drawDay(); setStatus(); }
+  const poolNames = () => S.cur.pool.filter(p => p.on && p.name).map(p => p.name);
+  const onLeave = (n, d) => !!n && (S.cur.leave[n] || []).includes(Number(d));
 
   async function switchMonth(k) {
     if (S.dirty && !confirm('ยังไม่ได้บันทึกการแก้ไขเดือน ' + label(S.cur.month) + ' ต้องการเปลี่ยนเดือนหรือไม่?')) { $('mSel').value = S.cur.month; return; }
@@ -225,7 +246,7 @@
   function renderGrid() {
     const k = S.cur.month, shifts = activeShifts(), hol = new Set(S.cur.holidays.map(Number));
     const editable = can('admin', 'editor');
-    const docs = S.settings.doctors;
+    const docs = poolNames();
     let h = headHtml(shifts, '<th rowspan="4">วันที่</th>') + '<tbody>';
     for (let d = 1; d <= nDays(k); d++) {
       const day = S.cur.days[d] || {};
@@ -233,7 +254,7 @@
       shifts.forEach(s => {
         const v = day[s.key] || '';
         const list = v && !docs.includes(v) ? docs.concat([v]) : docs;
-        h += `<td><select data-k="${s.key}" ${editable ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option${n === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></td>`;
+        h += `<td><select data-k="${s.key}" ${editable ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}${onLeave(n, d) ? ' (ลา)' : ''}</option>`).join('')}</select></td>`;
       });
       h += '</tr>';
     }
@@ -247,6 +268,7 @@
     const d = sel.closest('tr').dataset.d;
     S.cur.days[d] = S.cur.days[d] || {};
     if (sel.value) S.cur.days[d][sel.dataset.k] = sel.value; else delete S.cur.days[d][sel.dataset.k];
+    if (onLeave(sel.value, d)) toast(`⚠ ${sel.value} ลาวันที่ ${d}`);
     markDirty(); checkConflicts();
   });
   $('grid').addEventListener('click', e => {
@@ -255,7 +277,7 @@
     const set = new Set(S.cur.holidays.map(Number));
     set.has(d) ? set.delete(d) : set.add(d);
     S.cur.holidays = [...set].sort((a, b) => a - b);
-    td.parentElement.classList.toggle('hol', set.has(d)); markDirty();
+    td.parentElement.classList.toggle('hol', set.has(d)); markDirty(); drawDay();
   });
   $('mNote').oninput = () => { S.cur.note = $('mNote').value; markDirty(); };
 
@@ -266,19 +288,21 @@
       shifts.forEach(s => { const v = day[s.key]; if (v) { const t = s.key && (s.time + '|' + v); seen[t] = (seen[t] || 0) + 1; } });
       tr.querySelectorAll('select').forEach(sel => {
         const s = shifts.find(x => x.key === sel.dataset.k), v = day[s.key];
-        const bad = v && seen[s.time + '|' + v] > 1; sel.parentElement.classList.toggle('cf', !!bad); if (bad) n++;
+        const lv = onLeave(v, tr.dataset.d), bad = v && !lv && seen[s.time + '|' + v] > 1;
+        sel.parentElement.classList.toggle('cf', !!bad); sel.parentElement.classList.toggle('lv', lv); if (bad || lv) n++;
       });
     });
     return n;
   }
 
   $('btnSave').onclick = () => run(async () => {
-    if (checkConflicts() && !confirm('มีแพทย์ชื่อซ้ำในช่วงเวลาเดียวกัน (ช่องสีส้ม) ยืนยันบันทึกหรือไม่?')) return;
-    const data = { month: S.cur.month, days: S.cur.days, holidays: S.cur.holidays, note: S.cur.note || '' };
-    const r = await api('saveMonth', { data, baseUpdatedAt: S.cur.updatedAt || 0 });
-    S.cur = r; S.cur.days = S.cur.days || {}; S.dirty = false;
+    if ((checkConflicts() + checkDay()) && !confirm('มีช่องที่ต้องตรวจสอบ (สีแดง = จัดเวรตรงวันลา, สีส้ม = ชื่อซ้ำในช่วงเวลาเดียวกัน) ยืนยันบันทึกหรือไม่?')) return;
+    const c = S.cur;
+    const data = { month: c.month, days: c.days, dayDays: c.dayDays, leave: c.leave, pool: c.pool, holidays: c.holidays, note: c.note || '' };
+    const r = await api('saveMonth', { data, baseUpdatedAt: c.updatedAt || 0 });
+    S.cur = r; normMonth(S.cur); S.dirty = false;
     if (!S.months.find(m => m.month === r.month)) { S.months.push({ month: r.month }); fillMonthSelects(); }
-    setStatus(); toast('บันทึกตารางเวร ' + label(r.month) + ' แล้ว');
+    renderAll(); toast('บันทึกตารางเวร ' + label(r.month) + ' แล้ว');
   });
 
   $('btnClear').onclick = () => { if (!confirm('ล้างชื่อแพทย์ทั้งหมดในเดือน ' + label(S.cur.month) + '? (ยังไม่บันทึกจนกว่าจะกดบันทึก)')) return; S.cur.days = {}; renderGrid(); markDirty(); };
@@ -299,7 +323,7 @@
   }
 
   // ===================== CSV IMPORT =====================
-  $('btnImport').onclick = () => { $('fileCsv').value = ''; $('fileCsv').click(); };
+  $('btnImport').onclick = $('btnImport2').onclick = () => { $('fileCsv').value = ''; $('fileCsv').click(); };
   $('fileCsv').onchange = async () => {
     const f = $('fileCsv').files[0]; if (!f) return;
     let text = await f.text();
@@ -338,7 +362,8 @@
         return run(async () => { if (![...$('mSel').options].some(o => o.value === fk)) $('mSel').add(new Option(label(fk), fk)); $('mSel').value = fk; await loadMonth(fk); importCsv(rows); });
       }
     }
-    const max = nDays(S.cur.month), days = {}, filledDay = new Set();
+    const rooms = activeRooms(), lvIdx = colIdx(S.settings.leaveCsvCol || 'AA');
+    const max = nDays(S.cur.month), days = {}, dayDays = {}, leave = {}, filledDay = new Set();
     let started = false, prev = 0, found = 0;
     for (const r of rows) {
       const a = String(r[0] || '').trim();
@@ -352,21 +377,232 @@
         const v = String(r[colIdx(s.csvCol)] || '').trim();
         if (v) { (days[d] = days[d] || {})[s.key] = v; if (/^8\.?30/.test(s.time) ) filledDay.add(d); }
       });
+      rooms.forEach(rm => [['M', rm.colM], ['A', rm.colA]].forEach(([h, c]) => {
+        const v = c ? String(r[colIdx(c)] || '').trim() : '';
+        if (v) (dayDays[d] = dayDays[d] || {})[rm.k + '_' + h] = v;
+      }));
+      String(r[lvIdx] || '').split(/[,/、\s]+/).map(x => x.trim()).filter(Boolean).forEach(n => (leave[n] = leave[n] || []).push(d));
     }
     if (!found) return toast('ไม่พบแถววันที่ในคอลัมน์ A ของไฟล์');
-    if (Object.keys(S.cur.days).length && !confirm('นำเข้าข้อมูลทับตาราง ' + label(S.cur.month) + ' ที่มีอยู่?')) return;
-    S.cur.days = days;
+    if ((Object.keys(S.cur.days).length || Object.keys(S.cur.dayDays).length) && !confirm('นำเข้าข้อมูลทับตาราง ' + label(S.cur.month) + ' ที่มีอยู่?')) return;
+    S.cur.days = days; S.cur.dayDays = dayDays; S.cur.leave = leave;
     // วันที่มีเวรช่วงเช้า 8.30 = วันหยุด
     const hol = new Set(autoHolidays(S.cur.month)); filledDay.forEach(d => hol.add(d));
     S.cur.holidays = [...hol].sort((a, b) => a - b);
     const noteCell = rows.flat().find(c => /^\s*ANC\s*:/.test(c || ''));
     if (noteCell && !S.cur.note) S.cur.note = noteCell.trim().replace(/\s*:\s*/, ' : ');
-    const names = new Set(); Object.values(days).forEach(o => Object.values(o).forEach(n => names.add(n)));
-    const newNames = [...names].filter(n => !S.settings.doctors.includes(n));
-    if (newNames.length) { S.settings.doctors = S.settings.doctors.concat(newNames); if (can('admin')) api('saveSettings', { settings: S.settings }).catch(() => { }); }
-    renderGrid(); markDirty();
+    const before = new Set(S.cur.pool.map(p => p.name));
+    normMonth(S.cur);
+    const newNames = S.cur.pool.map(p => p.name).filter(n => !before.has(n));
+    S.cur.pool.forEach(p => { if (!p.on && [days, dayDays].some(o => Object.values(o).some(r => Object.values(r).includes(p.name)))) p.on = true; });
+    addMaster(newNames);
+    renderAll(); markDirty();
     toast(`นำเข้า ${found} วันแล้ว${newNames.length ? ' · เพิ่มแพทย์ใหม่: ' + newNames.join(', ') : ''} — ตรวจสอบแล้วกดบันทึก`, 5000);
   }
+
+  // ===================== MASTER DOCTORS =====================
+  function addMaster(list) {
+    const nw = (list || []).filter(n => n && !S.settings.doctors.includes(n));
+    if (!nw.length) return;
+    S.settings.doctors = S.settings.doctors.concat(nw);
+    if (can('admin')) api('saveSettings', { settings: S.settings }).catch(() => { });
+  }
+
+  // ===================== POOL (แพทย์ประจำเดือน) =====================
+  function drawPool() {
+    if (!S.cur) return;
+    const ed = can('admin', 'editor');
+    $('poolMonth').textContent = label(S.cur.month);
+    $('tPool').innerHTML = '<tr><th style="width:40px">#</th><th style="width:70px">ขึ้นเวร</th><th>ชื่อในตาราง</th><th>วันลาเดือนนี้</th><th style="width:170px"></th></tr>' +
+      S.cur.pool.map((p, i) => {
+        const lv = (S.cur.leave[p.name] || []).slice().sort((a, b) => a - b);
+        return `<tr class="${p.on ? '' : 'off'}"><td>${i + 1}</td><td><input type="checkbox" class="tog" data-i="${i}" data-f="on" ${p.on ? 'checked' : ''} ${ed ? '' : 'disabled'}></td>
+        <td><input type="text" data-i="${i}" data-f="name" value="${esc(p.name)}" ${ed ? '' : 'disabled'}></td>
+        <td>${lv.length ? lv.map(d => `<span class="chip">${d}</span>`).join('') : '<span class="hint">–</span>'}</td>
+        <td>${ed ? `<button class="btn sm" data-lv="${i}">วันลา</button> <button class="btn sm ghost" data-up="${i}">↑</button> <button class="btn sm ghost" data-dn="${i}">↓</button>` : ''}</td></tr>`;
+      }).join('');
+  }
+  $('tPool').onchange = e => {
+    const t = e.target, i = t.dataset.i; if (i == null) return; const p = S.cur.pool[i];
+    if (t.dataset.f === 'on') { p.on = t.checked; markDirty(); drawPool(); renderGrid(); drawDay(); }
+    if (t.dataset.f === 'name') {
+      const old = p.name, nw = t.value.trim();
+      if (!nw || nw === old) { t.value = old; return; }
+      if (S.cur.pool.some(x => x !== p && x.name === nw)) { toast('มีชื่อนี้อยู่แล้ว'); t.value = old; return; }
+      if (confirm(`เปลี่ยนชื่อ "${old}" เป็น "${nw}" ในตารางเวรเดือนนี้ทั้งหมดด้วยหรือไม่?`)) {
+        [S.cur.days, S.cur.dayDays].forEach(o => Object.values(o).forEach(r => Object.keys(r).forEach(k => { if (r[k] === old) r[k] = nw; })));
+        if (S.cur.leave[old]) { S.cur.leave[nw] = S.cur.leave[old]; delete S.cur.leave[old]; }
+      }
+      p.name = nw; addMaster([nw]); markDirty(); renderAll();
+    }
+  };
+  $('tPool').onclick = e => {
+    const t = e.target.dataset;
+    if (t.lv != null) return leaveModal(S.cur.pool[+t.lv].name);
+    const mv = (i, d) => { const j = i + d; if (j < 0 || j >= S.cur.pool.length) return; [S.cur.pool[i], S.cur.pool[j]] = [S.cur.pool[j], S.cur.pool[i]]; markDirty(); renderAll(); };
+    if (t.up != null) mv(+t.up, -1); if (t.dn != null) mv(+t.dn, 1);
+  };
+  $('poolAdd').onclick = () => {
+    const n = (prompt('ชื่อแพทย์ (ชื่อที่ใช้ในตาราง)') || '').trim(); if (!n) return;
+    const ex = S.cur.pool.find(p => p.name === n);
+    if (ex) ex.on = true; else S.cur.pool.push({ name: n, on: true });
+    addMaster([n]); markDirty(); renderAll(); toast('เพิ่ม ' + n + ' แล้ว');
+  };
+  $('poolPrev').onclick = () => run(async () => {
+    const pool = await prevPool(S.cur.month);
+    if (!pool) return toast('ไม่พบข้อมูลเดือนก่อนหน้า');
+    const cur = new Map(S.cur.pool.map(p => [p.name, p]));
+    S.cur.pool = pool.concat(S.cur.pool.filter(p => !pool.some(x => x.name === p.name)));
+    S.cur.pool.forEach(p => { if (cur.has(p.name) && !pool.some(x => x.name === p.name)) p.on = cur.get(p.name).on; });
+    markDirty(); renderAll(); toast('ดึงรายชื่อและลำดับจากเดือนก่อนแล้ว');
+  });
+
+  function modal(html) { const m = document.createElement('div'); m.className = 'mask'; m.innerHTML = '<div class="modal">' + html + '</div>'; document.body.appendChild(m); return m; }
+  function leaveModal(name) {
+    const k = S.cur.month, sel = new Set(S.cur.leave[name] || []), hol = new Set(S.cur.holidays.map(Number));
+    const m = modal('');
+    const draw = () => {
+      let h = ''; TH_D.forEach(x => h += `<div class="h">${x}</div>`); for (let i = 0; i < wday(k, 1); i++) h += '<div></div>';
+      for (let d = 1; d <= nDays(k); d++) h += `<button data-d="${d}" class="${hol.has(d) ? 'hd' : ''} ${sel.has(d) ? 'on' : ''}">${d}</button>`;
+      m.firstChild.innerHTML = `<h3>วันลา — ${esc(name)}</h3><div class="hint">${label(k)} · คลิกวันที่เพื่อเลือก/ยกเลิก (ตัวแดง = วันหยุด)</div><div class="cal">${h}</div>
+      <div class="hint">เลือกแล้ว ${sel.size} วัน</div><div class="mrow"><button class="btn ghost" data-x>ยกเลิก</button><button class="btn pri" data-ok>ตกลง</button></div>`;
+    };
+    draw();
+    m.onclick = e => {
+      const b = e.target;
+      if (b.dataset.d) { const d = +b.dataset.d; sel.has(d) ? sel.delete(d) : sel.add(d); draw(); }
+      else if (b.dataset.ok != null) { if (sel.size) S.cur.leave[name] = [...sel].sort((a, b) => a - b); else delete S.cur.leave[name]; m.remove(); markDirty(); renderAll(); }
+      else if (b.dataset.x != null || b === m) m.remove();
+    };
+  }
+  function leaveDayModal(d) {
+    const m = modal(`<h3>ผู้ลา — วันที่ ${d} ${label(S.cur.month)}</h3><div style="margin:12px 0;display:grid;grid-template-columns:1fr 1fr;gap:6px">${poolNames().map(n => `<label><input type="checkbox" value="${esc(n)}" ${onLeave(n, d) ? 'checked' : ''}> ${esc(n)}</label>`).join('')}</div>
+      <div class="mrow"><button class="btn ghost" data-x>ยกเลิก</button><button class="btn pri" data-ok>ตกลง</button></div>`);
+    m.onclick = e => {
+      const b = e.target;
+      if (b.dataset.ok != null) {
+        m.querySelectorAll('input').forEach(c => { const a = new Set(S.cur.leave[c.value] || []); c.checked ? a.add(d) : a.delete(d); if (a.size) S.cur.leave[c.value] = [...a].sort((x, y) => x - y); else delete S.cur.leave[c.value]; });
+        m.remove(); markDirty(); renderAll();
+      } else if (b.dataset.x != null || b === m) m.remove();
+    };
+  }
+
+  // ===================== DAY GRID (เวรในเวลา A–S) =====================
+  const activeRooms = () => (S.settings.rooms || []).filter(r => r.active !== false);
+  const workDays = () => { const a = [], hol = new Set(S.cur.holidays.map(Number)); for (let d = 1; d <= nDays(S.cur.month); d++) if (!hol.has(d)) a.push(d); return a; };
+  const weekNo = d => { let w = 1; for (let i = 2; i <= d; i++) if (wday(S.cur.month, i) === 1) w++; return w; };
+  let dayView = 'all';
+  document.querySelector('#p-day .tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; document.querySelectorAll('#p-day .tabs button').forEach(x => x.classList.toggle('on', x === b)); dayView = b.dataset.v; drawDay(); };
+  $('showHol').onchange = () => drawDay();
+
+  function drawDay() {
+    if (!S.cur) return;
+    const k = S.cur.month, N = poolNames(), rooms = activeRooms(), hol = new Set(S.cur.holidays.map(Number)), ed = can('admin', 'editor');
+    const nw = weekNo(nDays(k));
+    document.querySelectorAll('#p-day .tabs button').forEach(b => { const n = +String(b.dataset.v).slice(1); if (n) b.classList.toggle('hidden', n > nw); });
+    let h = '<thead><tr><th class="sd" rowspan="3">วันที่</th>' + rooms.map(r => `<th colspan="2" class="room" data-room="${r.k}" ${ed ? 'title="คลิกเพื่อใส่คนเดียวทั้งเดือน"' : ''}>${esc(r.name)}<br><span style="font-weight:400;font-size:11.5px">${esc(r.room)}</span></th>`).join('') + '<th rowspan="3">ลา</th>' + (ed ? '<th rowspan="3"></th>' : '') + '</tr>';
+    h += '<tr>' + rooms.map(r => `<th colspan="2">${esc(r.duty)}</th>`).join('') + '</tr>';
+    h += '<tr>' + rooms.map(() => '<th>เช้า<br>8.30-12.00</th><th>บ่าย<br>12.00-16.30</th>').join('') + '</tr></thead><tbody>';
+    for (let d = 1; d <= nDays(k); d++) {
+      if (dayView !== 'all' && 'w' + weekNo(d) !== dayView) continue;
+      const w = wday(k, d), ws = (w === 1 || d === 1) ? ' wk-start' : '';
+      if (hol.has(d)) {
+        if (!$('showHol').checked) continue;
+        h += `<tr class="hol${ws}"><td class="sd">${d}<small>${TH_D[w]}</small></td><td colspan="${rooms.length * 2}">วันหยุด — ดูเวรที่หน้า "เวรนอกเวลา"</td><td></td>${ed ? '<td></td>' : ''}</tr>`; continue;
+      }
+      const o = S.cur.dayDays[d] || {};
+      const lv = Object.keys(S.cur.leave).filter(n => onLeave(n, d));
+      h += `<tr data-d="${d}" class="${ws}"><td class="sd" ${ed ? 'title="คัดลอกแถว"' : ''}>${d}<small>${TH_D[w]}</small></td>`;
+      rooms.forEach(r => ['M', 'A'].forEach(hf => {
+        const key = r.k + '_' + hf, v = o[key] || '', list = v && !N.includes(v) ? N.concat([v]) : N;
+        h += `<td class="${hf === 'A' ? 'half2' : ''}"><select data-k="${key}" ${ed ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}${onLeave(n, d) ? ' (ลา)' : ''}</option>`).join('')}</select></td>`;
+      }));
+      h += `<td class="leave" ${ed ? 'title="คลิกเพื่อแก้ผู้ลา"' : ''}>${lv.map(n => `<span class="chip">${esc(n)}</span>`).join('') || (ed ? '<span class="hint">+</span>' : '')}</td>${ed ? `<td class="act"><button class="btn sm ghost" data-menu="${d}">⋯</button></td>` : ''}</tr>`;
+    }
+    $('dgrid').innerHTML = h + '</tbody>';
+    checkDay();
+  }
+  function checkDay() {
+    let n = 0;
+    $('dgrid').querySelectorAll('tbody tr[data-d]').forEach(tr => {
+      const d = +tr.dataset.d, o = S.cur.dayDays[d] || {}, cnt = {};
+      Object.entries(o).forEach(([k, v]) => { if (v) { const t = k.slice(-1) + '|' + v; cnt[t] = (cnt[t] || 0) + 1; } });
+      tr.querySelectorAll('select').forEach(s => {
+        const v = o[s.dataset.k], td = s.parentElement, lv = onLeave(v, d), cf = !!v && !lv && cnt[s.dataset.k.slice(-1) + '|' + v] > 1;
+        td.classList.toggle('lv', lv); td.classList.toggle('cf', cf); if (lv || cf) n++;
+      });
+    });
+    return n;
+  }
+  $('dgrid').addEventListener('change', e => {
+    const s = e.target.closest('select'); if (!s) return; const d = s.closest('tr').dataset.d;
+    S.cur.dayDays[d] = S.cur.dayDays[d] || {};
+    if (s.value) { S.cur.dayDays[d][s.dataset.k] = s.value; if (onLeave(s.value, d)) toast(`⚠ ${s.value} ลาวันที่ ${d}`); } else delete S.cur.dayDays[d][s.dataset.k];
+    markDirty(); checkDay();
+  });
+  $('dgrid').addEventListener('click', e => {
+    if (!can('admin', 'editor')) return;
+    const th = e.target.closest('th.room'); if (th) return fillRoom(th.dataset.room);
+    const tr = e.target.closest('tr[data-d]'); if (!tr) return;
+    if (e.target.closest('td.leave')) return leaveDayModal(+tr.dataset.d);
+    const b = e.target.closest('[data-menu]') || e.target.closest('td.sd'); if (b) rowMenu(+tr.dataset.d, b);
+  });
+  function rowMenu(d, anchor) {
+    document.querySelectorAll('.menu').forEach(m => m.remove());
+    const m = document.createElement('div'); m.className = 'menu'; const r = anchor.getBoundingClientRect();
+    m.style.left = Math.min(r.left, innerWidth - 240) + 'px'; m.style.top = (r.bottom + scrollY + 4) + 'px';
+    const wn = TH_D[wday(S.cur.month, d)];
+    m.innerHTML = `<button data-a="next">คัดลอกไปวันทำการถัดไป</button><button data-a="week">คัดลอกไปทุกวันที่เหลือในสัปดาห์</button><button data-a="same">คัดลอกไปทุกวัน${wn}ที่เหลือในเดือน</button><button data-a="clear" style="color:#b91c1c">ล้างแถวนี้</button>`;
+    document.body.appendChild(m);
+    m.onclick = e => {
+      const a = e.target.dataset.a; if (!a) return;
+      const src = Object.assign({}, S.cur.dayDays[d] || {}), rest = workDays().filter(x => x > d); let tg = [];
+      if (a === 'next') tg = rest.slice(0, 1); if (a === 'week') tg = rest.filter(x => weekNo(x) === weekNo(d)); if (a === 'same') tg = rest.filter(x => wday(S.cur.month, x) === wday(S.cur.month, d));
+      if (a === 'clear') { S.cur.dayDays[d] = {}; toast('ล้างวันที่ ' + d); }
+      else { tg.forEach(x => S.cur.dayDays[x] = Object.assign({}, src)); toast(tg.length ? `คัดลอกไปวันที่ ${tg.join(', ')}` : 'ไม่มีวันทำการถัดไป'); }
+      m.remove(); markDirty(); drawDay();
+    };
+    setTimeout(() => document.addEventListener('click', function f(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('click', f); } }), 0);
+  }
+  function fillRoom(rk) {
+    const r = activeRooms().find(x => x.k === rk), N = poolNames();
+    const m = modal(`<h3>ใส่คนเดียวทั้งเดือน — ${esc(r.name)} ${esc(r.room)}</h3><div class="hint">ใส่ทุกวันทำการ (ข้ามวันหยุดและวันที่แพทย์คนนั้นลา)</div>
+      <div style="display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:center;margin:14px 0">
+      <label>แพทย์</label><select id="fN" class="msel">${N.map(n => `<option>${esc(n)}</option>`).join('')}</select>
+      <label>ช่วงเวลา</label><select id="fH" class="msel"><option value="MA">เช้า + บ่าย</option><option value="M">เช้า</option><option value="A">บ่าย</option></select>
+      <label>เฉพาะวัน</label><div>${[1, 2, 3, 4, 5].map(w => `<label style="margin-right:8px"><input type="checkbox" class="fW" value="${w}" checked>${TH_D[w]}</label>`).join('')}</div>
+      <label>ช่องที่มีชื่อแล้ว</label><select id="fO" class="msel"><option value="0">ไม่ทับ</option><option value="1">ทับ</option></select></div>
+      <div class="mrow"><button class="btn ghost" data-x>ยกเลิก</button><button class="btn pri" data-ok>ใส่ชื่อ</button></div>`);
+    m.onclick = e => {
+      const b = e.target;
+      if (b.dataset.ok != null) {
+        const n = $('fN').value, hs = $('fH').value.split(''), ov = $('fO').value === '1', ws = [...m.querySelectorAll('.fW:checked')].map(x => +x.value); let c = 0, sk = 0;
+        workDays().filter(d => ws.includes(wday(S.cur.month, d))).forEach(d => {
+          if (onLeave(n, d)) { sk++; return; }
+          S.cur.dayDays[d] = S.cur.dayDays[d] || {};
+          hs.forEach(h => { const k = rk + '_' + h; if (ov || !S.cur.dayDays[d][k]) { S.cur.dayDays[d][k] = n; c++; } });
+        });
+        m.remove(); markDirty(); drawDay(); toast(`ใส่ ${n} ${c} ช่อง${sk ? ` (ข้ามวันลา ${sk} วัน)` : ''}`);
+      } else if (b.dataset.x != null || b === m) m.remove();
+    };
+  }
+  $('btnPattern').onclick = () => {
+    if (!confirm('คัดลอกรูปแบบของสัปดาห์แรก (จ.–ศ.) ไปยังช่องที่ยังว่างทั้งเดือน ตามวันในสัปดาห์? (ข้ามวันลา)')) return;
+    const tpl = {}; workDays().filter(d => weekNo(d) === 1).forEach(d => tpl[wday(S.cur.month, d)] = S.cur.dayDays[d] || {});
+    if (!Object.keys(tpl).length) { const wk2 = workDays().filter(d => weekNo(d) === 2); wk2.forEach(d => tpl[wday(S.cur.month, d)] = S.cur.dayDays[d] || {}); }
+    let c = 0;
+    workDays().forEach(d => { const t = tpl[wday(S.cur.month, d)]; if (!t || t === S.cur.dayDays[d]) return; S.cur.dayDays[d] = S.cur.dayDays[d] || {}; Object.entries(t).forEach(([k, n]) => { if (!S.cur.dayDays[d][k] && !onLeave(n, d)) { S.cur.dayDays[d][k] = n; c++; } }); });
+    markDirty(); drawDay(); toast('เติม ' + c + ' ช่องที่ว่าง');
+  };
+  $('btnDayClear').onclick = () => { if (!confirm('ล้างตารางเวรในเวลาทั้งเดือน ' + label(S.cur.month) + '? (ยังไม่บันทึกจนกว่าจะกดบันทึก)')) return; S.cur.dayDays = {}; markDirty(); drawDay(); };
+  $('btnDayWord').onclick = () => run(async () => {
+    if (!window.docx) throw new Error('โหลดไลบรารี Word ไม่สำเร็จ ตรวจสอบอินเทอร์เน็ต');
+    const doc = WordExport.buildDayDoc(window.docx, { settings: S.settings, month: S.cur });
+    const blob = await window.docx.Packer.toBlob(doc);
+    const [y, m] = S.cur.month.split('-');
+    download(blob, `ตารางปฏิบัติงานแพทย์ในเวลาราชการ_${TH_M[m - 1]}_${y}.docx`);
+    if (S.dirty) toast('ดาวน์โหลดแล้ว — อย่าลืมกดบันทึกตาราง', 3500);
+  });
 
   // ===================== SUMMARY =====================
   $('sMon').onchange = () => renderSummary();
@@ -420,13 +656,14 @@
   $('stabs').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     document.querySelectorAll('#stabs button').forEach(x => x.classList.toggle('on', x === b));
-    ['gen', 'doc', 'sh', 'hol'].forEach(t => $('st-' + t).classList.toggle('hidden', t !== b.dataset.t));
+    ['gen', 'doc', 'sh', 'rm', 'hol'].forEach(t => $('st-' + t).classList.toggle('hidden', t !== b.dataset.t));
   };
   function renderSettings() {
     draft = JSON.parse(JSON.stringify(S.settings));
     $('setHosp').value = draft.hospital; $('setTitle').value = draft.title; $('setFont').value = draft.font || 'Sarabun';
     $('setHol').value = (draft.holidays || []).join('\n');
-    drawDocs(); drawShifts();
+    $('setLvCol').value = draft.leaveCsvCol || 'AA';
+    drawDocs(); drawShifts(); drawRooms();
   }
   const mv = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
   function drawDocs() {
@@ -462,12 +699,30 @@
   };
   $('addSh').onclick = () => { draft.shifts.push({ key: 'S' + Date.now().toString(36), group: '', sub: '', label: '', time: '', rate: 0, csvCol: '', active: true }); drawShifts(); };
 
+  const RM_F = [['name', 'ชื่อย่อ'], ['room', 'ห้อง/ตำแหน่ง'], ['duty', 'หน้าที่'], ['colM', 'CSV เช้า'], ['colA', 'CSV บ่าย']];
+  function drawRooms() {
+    $('tRm').innerHTML = '<tr><th>#</th>' + RM_F.map(f => `<th>${f[1]}</th>`).join('') + '<th>ใช้งาน</th><th style="width:120px"></th></tr>' +
+      draft.rooms.map((r, i) => `<tr><td>${i + 1}</td>${RM_F.map(([f]) => `<td><input data-i="${i}" data-f="${f}" value="${esc(r[f])}" ${/^col/.test(f) ? 'style="width:70px"' : ''}></td>`).join('')}
+      <td style="text-align:center"><input type="checkbox" data-i="${i}" data-f="active" ${r.active !== false ? 'checked' : ''}></td>
+      <td><button class="btn ghost" data-up="${i}">↑</button> <button class="btn ghost" data-dn="${i}">↓</button> <button class="x" data-del="${i}">×</button></td></tr>`).join('');
+  }
+  $('tRm').oninput = e => { const t = e.target, i = t.dataset.i, f = t.dataset.f; if (i == null) return; draft.rooms[i][f] = f === 'active' ? t.checked : /^col/.test(f) ? t.value.trim().toUpperCase() : t.value; };
+  $('tRm').onclick = e => {
+    const t = e.target.dataset;
+    if (t.up != null) mv(draft.rooms, +t.up, -1); else if (t.dn != null) mv(draft.rooms, +t.dn, 1);
+    else if (t.del != null) { if (!confirm('ลบห้องนี้? ข้อมูลเวรของห้องนี้ในเดือนที่บันทึกไว้จะไม่แสดง (แนะนำให้ปิด "ใช้งาน" แทน)')) return; draft.rooms.splice(+t.del, 1); }
+    else return;
+    drawRooms();
+  };
+  $('addRm').onclick = () => { draft.rooms.push({ k: 'R' + Date.now().toString(36), name: '', room: '', duty: '', colM: '', colA: '', active: true }); drawRooms(); };
+
   $('btnSaveSet').onclick = () => run(async () => {
+    draft.leaveCsvCol = $('setLvCol').value.trim().toUpperCase() || 'AA';
     draft.hospital = $('setHosp').value.trim(); draft.title = $('setTitle').value.trim(); draft.font = $('setFont').value.trim() || 'Sarabun';
     draft.holidays = $('setHol').value.split('\n').map(s => s.trim()).filter(Boolean);
     draft.doctors = [...new Set(draft.doctors.filter(Boolean))];
     const r = await api('saveSettings', { settings: draft });
-    S.settings = normSettings(r); renderGrid(); toast('บันทึกการตั้งค่าแล้ว');
+    S.settings = normSettings(r); renderAll(); toast('บันทึกการตั้งค่าแล้ว');
   });
 
   // ===================== USERS =====================
@@ -491,7 +746,7 @@
   // ===================== defaults =====================
   function normSettings(s) {
     const d = DEFAULT_SETTINGS(); s = s || {};
-    return { hospital: s.hospital || d.hospital, title: s.title || d.title, font: s.font || 'Sarabun', doctors: s.doctors || d.doctors, shifts: (s.shifts && s.shifts.length) ? s.shifts : d.shifts, holidays: s.holidays || d.holidays };
+    return { hospital: s.hospital || d.hospital, title: s.title || d.title, font: s.font || 'Sarabun', doctors: s.doctors || d.doctors, shifts: (s.shifts && s.shifts.length) ? s.shifts : d.shifts, rooms: (s.rooms && s.rooms.length) ? s.rooms : d.rooms, leaveCsvCol: s.leaveCsvCol || 'AA', holidays: s.holidays || d.holidays };
   }
   function DEFAULT_SETTINGS() {
     return {
@@ -506,10 +761,24 @@
         { key: 'EA', group: 'แพทย์เวร', sub: 'ER', label: 'บ่าย', time: '16.30-00.30', rate: 2200, csvCol: 'X', active: true },
         { key: 'EN', group: 'แพทย์เวร', sub: 'ER', label: 'ดึก', time: '00.30-08.30', rate: 1200, csvCol: 'Y', active: true }
       ],
+      rooms: DEFAULT_ROOMS(), leaveCsvCol: 'AA',
       holidays: ['01-01|วันขึ้นปีใหม่', '04-06|วันจักรี', '04-13|สงกรานต์', '04-14|สงกรานต์', '04-15|สงกรานต์', '05-01|วันแรงงาน', '05-04|วันฉัตรมงคล', '06-03|วันเฉลิมฯ พระราชินี', '07-28|วันเฉลิมฯ ร.10', '08-12|วันแม่แห่งชาติ', '10-13|วันนวมินทรมหาราช', '10-23|วันปิยมหาราช', '12-05|วันพ่อแห่งชาติ', '12-10|วันรัฐธรรมนูญ', '12-31|วันสิ้นปี', '2026-12-07|ชดเชยวันพ่อแห่งชาติ']
     };
   }
-  const DEMO_SEED = {"month":"2569-12","days":{"1":{"EA":"แพทย์ E","EN":"แพทย์ E"},"2":{"EA":"แพทย์ I","EN":"แพทย์ I"},"3":{"EA":"แพทย์ J","EN":"แพทย์ J"},"4":{"EA":"แพทย์ K","EN":"แพทย์ K"},"5":{"WM":"แพทย์ E","WA":"แพทย์ E","EM":"แพทย์ I","EA":"แพทย์ I","EN":"แพทย์ E"},"6":{"WM":"แพทย์ H","WA":"แพทย์ H","EM":"แพทย์ J","EA":"แพทย์ J","EN":"แพทย์ H"},"7":{"WM":"แพทย์ H","WA":"แพทย์ H","EM":"แพทย์ L","EA":"แพทย์ L","EN":"แพทย์ H"},"8":{"EA":"แพทย์ I","EN":"แพทย์ I"},"9":{"EA":"แพทย์ E","EN":"แพทย์ E"},"10":{"WM":"แพทย์ H","WA":"แพทย์ H","EM":"แพทย์ L","EA":"แพทย์ L","EN":"แพทย์ H"},"11":{"EA":"แพทย์ J","EN":"แพทย์ J"},"12":{"WM":"แพทย์ K","WA":"แพทย์ K","EM":"แพทย์ A","EA":"แพทย์ A","EN":"แพทย์ K"},"13":{"WM":"แพทย์ K","WA":"แพทย์ K","EM":"แพทย์ E","EA":"แพทย์ E","EN":"แพทย์ K"},"14":{"EA":"แพทย์ I","EN":"แพทย์ I"},"15":{"EA":"แพทย์ H","EN":"แพทย์ H"},"16":{"WM":"แพทย์ K","WA":"แพทย์ K","EM":"แพทย์ A","EA":"แพทย์ A","EN":"แพทย์ K"},"17":{"EA":"แพทย์ J","EN":"แพทย์ J"},"18":{"EA":"แพทย์ H","EN":"แพทย์ H"},"19":{"WM":"แพทย์ I","WA":"แพทย์ I","EM":"แพทย์ E","EA":"แพทย์ E","EN":"แพทย์ I"},"20":{"WM":"แพทย์ I","WA":"แพทย์ I","EM":"แพทย์ K","EA":"แพทย์ K","EN":"แพทย์ I"},"21":{"EA":"แพทย์ J","EN":"แพทย์ J"},"22":{"EA":"แพทย์ E","EN":"แพทย์ E"},"23":{"EA":"แพทย์ H","EN":"แพทย์ H"},"24":{"EA":"แพทย์ I","EN":"แพทย์ I"},"25":{"EA":"แพทย์ K","EN":"แพทย์ K"},"26":{"WM":"แพทย์ J","WA":"แพทย์ J","EM":"แพทย์ A","EA":"แพทย์ A","EN":"แพทย์ J"},"27":{"WM":"แพทย์ J","WA":"แพทย์ J","EM":"แพทย์ H","EA":"แพทย์ H","EN":"แพทย์ J"},"28":{"EA":"แพทย์ E","EN":"แพทย์ E"},"29":{"EA":"แพทย์ I","EN":"แพทย์ I"},"30":{"EA":"แพทย์ K","EN":"แพทย์ K"},"31":{"WM":"แพทย์ J","WA":"แพทย์ J","WN":"แพทย์ J","EM":"แพทย์ H","EA":"แพทย์ H","EN":"แพทย์ H"}},"holidays":[5,6,7,10,12,13,16,19,20,26,27,31],"note":"ANC : แพทย์ H"};
+  function DEFAULT_ROOMS() {
+    return [
+      { k: 'ER', name: 'ER', room: 'ห้องอุบัติเหตุฉุกเฉิน', duty: 'ER/MC/1st Autopsy', colM: 'B', colA: 'C', active: true },
+      { k: 'NCD1', name: 'NCD1', room: 'ห้องตรวจโรค 1', duty: 'NCD/HD/CAPD', colM: 'D', colA: 'E', active: true },
+      { k: 'NCD2', name: 'NCD2', room: 'ห้องตรวจโรค 2', duty: 'NCD/ARV/TB/ConWard', colM: 'F', colA: 'G', active: true },
+      { k: 'ARI', name: 'ARI', room: 'ARI', duty: 'ARI/OPD1', colM: 'H', colA: 'I', active: true },
+      { k: 'OPD1', name: 'OPD1', room: 'ห้องตรวจโรค 4', duty: 'OPD1', colM: 'J', colA: 'K', active: true },
+      { k: 'OPD2', name: 'OPD1', room: 'ห้องตรวจโรค 4', duty: 'OPD1 / AUDIT (บ่าย on call)', colM: 'L', colA: 'M', active: true },
+      { k: 'OPD3', name: 'OPD1', room: 'ห้องตรวจโรค 5', duty: 'OPD1', colM: 'N', colA: 'O', active: true },
+      { k: 'LR', name: 'LR/ER', room: 'วอร์ด (เสริม)', duty: 'LR/IPD/ER/OPD/2nd Autopsy', colM: 'P', colA: 'Q', active: true },
+      { k: 'IPD', name: 'IPD', room: 'วอร์ด', duty: 'IPD', colM: 'R', colA: 'S', active: true }
+    ];
+  }
+  const DEMO_SEED = {"month": "2569-12", "days": {"1": {"EA": "แพทย์ E", "EN": "แพทย์ E"}, "2": {"EA": "แพทย์ I", "EN": "แพทย์ I"}, "3": {"EA": "แพทย์ J", "EN": "แพทย์ J"}, "4": {"EA": "แพทย์ K", "EN": "แพทย์ K"}, "5": {"WM": "แพทย์ E", "WA": "แพทย์ E", "EM": "แพทย์ I", "EA": "แพทย์ I", "EN": "แพทย์ E"}, "6": {"WM": "แพทย์ H", "WA": "แพทย์ H", "EM": "แพทย์ J", "EA": "แพทย์ J", "EN": "แพทย์ H"}, "7": {"WM": "แพทย์ H", "WA": "แพทย์ H", "EM": "แพทย์ L", "EA": "แพทย์ L", "EN": "แพทย์ H"}, "8": {"EA": "แพทย์ I", "EN": "แพทย์ I"}, "9": {"EA": "แพทย์ E", "EN": "แพทย์ E"}, "10": {"WM": "แพทย์ H", "WA": "แพทย์ H", "EM": "แพทย์ L", "EA": "แพทย์ L", "EN": "แพทย์ H"}, "11": {"EA": "แพทย์ J", "EN": "แพทย์ J"}, "12": {"WM": "แพทย์ K", "WA": "แพทย์ K", "EM": "แพทย์ A", "EA": "แพทย์ A", "EN": "แพทย์ K"}, "13": {"WM": "แพทย์ K", "WA": "แพทย์ K", "EM": "แพทย์ E", "EA": "แพทย์ E", "EN": "แพทย์ K"}, "14": {"EA": "แพทย์ I", "EN": "แพทย์ I"}, "15": {"EA": "แพทย์ H", "EN": "แพทย์ H"}, "16": {"WM": "แพทย์ K", "WA": "แพทย์ K", "EM": "แพทย์ A", "EA": "แพทย์ A", "EN": "แพทย์ K"}, "17": {"EA": "แพทย์ J", "EN": "แพทย์ J"}, "18": {"EA": "แพทย์ H", "EN": "แพทย์ H"}, "19": {"WM": "แพทย์ I", "WA": "แพทย์ I", "EM": "แพทย์ E", "EA": "แพทย์ E", "EN": "แพทย์ I"}, "20": {"WM": "แพทย์ I", "WA": "แพทย์ I", "EM": "แพทย์ K", "EA": "แพทย์ K", "EN": "แพทย์ I"}, "21": {"EA": "แพทย์ J", "EN": "แพทย์ J"}, "22": {"EA": "แพทย์ E", "EN": "แพทย์ E"}, "23": {"EA": "แพทย์ H", "EN": "แพทย์ H"}, "24": {"EA": "แพทย์ I", "EN": "แพทย์ I"}, "25": {"EA": "แพทย์ K", "EN": "แพทย์ K"}, "26": {"WM": "แพทย์ J", "WA": "แพทย์ J", "EM": "แพทย์ A", "EA": "แพทย์ A", "EN": "แพทย์ J"}, "27": {"WM": "แพทย์ J", "WA": "แพทย์ J", "EM": "แพทย์ H", "EA": "แพทย์ H", "EN": "แพทย์ J"}, "28": {"EA": "แพทย์ E", "EN": "แพทย์ E"}, "29": {"EA": "แพทย์ I", "EN": "แพทย์ I"}, "30": {"EA": "แพทย์ K", "EN": "แพทย์ K"}, "31": {"WM": "แพทย์ J", "WA": "แพทย์ J", "WN": "แพทย์ J", "EM": "แพทย์ H", "EA": "แพทย์ H", "EN": "แพทย์ H"}}, "holidays": [5, 6, 7, 10, 12, 13, 16, 19, 20, 26, 27, 31], "note": "ANC : แพทย์ H", "dayDays": {"1": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_A": "แพทย์ D", "OPD1_M": "แพทย์ E", "OPD1_A": "แพทย์ E", "OPD2_M": "แพทย์ F", "OPD2_A": "แพทย์ F", "OPD3_M": "แพทย์ G", "OPD3_A": "แพทย์ G", "LR_M": "แพทย์ H", "LR_A": "แพทย์ H", "IPD_M": "แพทย์ E", "IPD_A": "แพทย์ E"}, "2": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_M": "แพทย์ D", "OPD1_M": "แพทย์ E", "OPD1_A": "แพทย์ E", "OPD2_M": "แพทย์ F", "OPD2_A": "แพทย์ F", "OPD3_M": "แพทย์ G", "OPD3_A": "แพทย์ G", "LR_M": "แพทย์ H", "LR_A": "แพทย์ H", "IPD_M": "แพทย์ E", "IPD_A": "แพทย์ E"}, "3": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_A": "แพทย์ D", "OPD1_M": "แพทย์ E", "OPD1_A": "แพทย์ E", "OPD2_M": "แพทย์ F", "OPD2_A": "แพทย์ F", "OPD3_M": "แพทย์ G", "OPD3_A": "แพทย์ G", "IPD_M": "แพทย์ E", "IPD_A": "แพทย์ E"}, "4": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "OPD1_M": "แพทย์ E", "OPD1_A": "แพทย์ E", "OPD2_M": "แพทย์ F", "OPD2_A": "แพทย์ F", "OPD3_M": "แพทย์ G", "OPD3_A": "แพทย์ G", "IPD_M": "แพทย์ E", "IPD_A": "แพทย์ E"}, "8": {"ER_M": "แพทย์ E", "ER_A": "แพทย์ E", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_A": "แพทย์ D", "OPD1_M": "แพทย์ J", "OPD1_A": "แพทย์ J", "OPD3_M": "แพทย์ I", "OPD3_A": "แพทย์ I", "LR_M": "แพทย์ K", "LR_A": "แพทย์ K", "IPD_M": "แพทย์ H", "IPD_A": "แพทย์ H"}, "9": {"ER_M": "แพทย์ K", "ER_A": "แพทย์ K", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_M": "แพทย์ D", "OPD1_M": "แพทย์ J", "OPD1_A": "แพทย์ J", "OPD2_M": "แพทย์ E", "OPD2_A": "แพทย์ E", "OPD3_M": "แพทย์ I", "OPD3_A": "แพทย์ I", "IPD_M": "แพทย์ H", "IPD_A": "แพทย์ H"}, "11": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_M": "แพทย์ D", "OPD1_M": "แพทย์ J", "OPD1_A": "แพทย์ J", "OPD2_M": "แพทย์ E", "OPD2_A": "แพทย์ E", "OPD3_M": "แพทย์ I", "OPD3_A": "แพทย์ I", "LR_M": "แพทย์ K", "LR_A": "แพทย์ K", "IPD_M": "แพทย์ H", "IPD_A": "แพทย์ H"}, "14": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_M": "แพทย์ D", "OPD1_M": "แพทย์ I", "OPD1_A": "แพทย์ I", "OPD2_M": "แพทย์ H", "OPD2_A": "แพทย์ H", "OPD3_M": "แพทย์ E", "OPD3_A": "แพทย์ E", "LR_M": "แพทย์ J", "LR_A": "แพทย์ J", "IPD_M": "แพทย์ K", "IPD_A": "แพทย์ K"}, "15": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_A": "แพทย์ D", "OPD1_M": "แพทย์ I", "OPD1_A": "แพทย์ I", "OPD2_M": "แพทย์ H", "OPD2_A": "แพทย์ H", "OPD3_M": "แพทย์ E", "OPD3_A": "แพทย์ E", "LR_M": "แพทย์ J", "LR_A": "แพทย์ J", "IPD_M": "แพทย์ K", "IPD_A": "แพทย์ K"}, "17": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_A": "แพทย์ D", "OPD1_M": "แพทย์ I", "OPD1_A": "แพทย์ I", "OPD2_M": "แพทย์ H", "OPD2_A": "แพทย์ H", "OPD3_M": "แพทย์ E", "OPD3_A": "แพทย์ E", "LR_M": "แพทย์ J", "LR_A": "แพทย์ J", "IPD_M": "แพทย์ K", "IPD_A": "แพทย์ K"}, "18": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "OPD1_M": "แพทย์ I", "OPD1_A": "แพทย์ I", "OPD2_M": "แพทย์ H", "OPD2_A": "แพทย์ H", "OPD3_M": "แพทย์ E", "OPD3_A": "แพทย์ E", "LR_M": "แพทย์ J", "LR_A": "แพทย์ J", "IPD_M": "แพทย์ K", "IPD_A": "แพทย์ K"}, "21": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_M": "แพทย์ D", "OPD1_M": "แพทย์ E", "OPD1_A": "แพทย์ E", "OPD2_M": "แพทย์ K", "OPD2_A": "แพทย์ K", "OPD3_M": "แพทย์ J", "OPD3_A": "แพทย์ J", "IPD_M": "แพทย์ I", "IPD_A": "แพทย์ I"}, "22": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_A": "แพทย์ D", "OPD1_M": "แพทย์ E", "OPD1_A": "แพทย์ E", "OPD2_M": "แพทย์ K", "OPD2_A": "แพทย์ K", "OPD3_M": "แพทย์ J", "OPD3_A": "แพทย์ J", "IPD_M": "แพทย์ I", "IPD_A": "แพทย์ I"}, "23": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_M": "แพทย์ D", "OPD1_M": "แพทย์ E", "OPD1_A": "แพทย์ E", "OPD2_M": "แพทย์ K", "OPD2_A": "แพทย์ K", "OPD3_M": "แพทย์ J", "OPD3_A": "แพทย์ J", "LR_M": "แพทย์ H", "LR_A": "แพทย์ H", "IPD_M": "แพทย์ I", "IPD_A": "แพทย์ I"}, "24": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_A": "แพทย์ D", "OPD1_M": "แพทย์ E", "OPD1_A": "แพทย์ E", "OPD2_M": "แพทย์ K", "OPD2_A": "แพทย์ K", "OPD3_M": "แพทย์ J", "OPD3_A": "แพทย์ J", "LR_M": "แพทย์ H", "LR_A": "แพทย์ H", "IPD_M": "แพทย์ I", "IPD_A": "แพทย์ I"}, "25": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_M": "แพทย์ D", "OPD1_M": "แพทย์ E", "OPD1_A": "แพทย์ E", "OPD2_M": "แพทย์ K", "OPD2_A": "แพทย์ K", "OPD3_M": "แพทย์ J", "OPD3_A": "แพทย์ J", "LR_M": "แพทย์ H", "LR_A": "แพทย์ H", "IPD_M": "แพทย์ I", "IPD_A": "แพทย์ I"}, "28": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_M": "แพทย์ D", "OPD1_M": "แพทย์ K", "OPD1_A": "แพทย์ K", "OPD2_M": "แพทย์ I", "OPD2_A": "แพทย์ I", "OPD3_M": "แพทย์ H", "OPD3_A": "แพทย์ H", "LR_M": "แพทย์ E", "LR_A": "แพทย์ E", "IPD_M": "แพทย์ J", "IPD_A": "แพทย์ J"}, "29": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_A": "แพทย์ D", "OPD1_M": "แพทย์ K", "OPD1_A": "แพทย์ K", "OPD2_M": "แพทย์ I", "OPD2_A": "แพทย์ I", "OPD3_M": "แพทย์ H", "OPD3_A": "แพทย์ H", "LR_M": "แพทย์ E", "LR_A": "แพทย์ E", "IPD_M": "แพทย์ J", "IPD_A": "แพทย์ J"}, "30": {"ER_M": "แพทย์ A", "ER_A": "แพทย์ A", "NCD1_M": "แพทย์ B", "NCD1_A": "แพทย์ B", "NCD2_M": "แพทย์ C", "NCD2_A": "แพทย์ C", "ARI_M": "แพทย์ D", "OPD1_M": "แพทย์ K", "OPD1_A": "แพทย์ K", "OPD2_M": "แพทย์ I", "OPD2_A": "แพทย์ I", "OPD3_M": "แพทย์ H", "OPD3_A": "แพทย์ H", "LR_M": "แพทย์ E", "LR_A": "แพทย์ E", "IPD_M": "แพทย์ J", "IPD_A": "แพทย์ J"}}, "leave": {"แพทย์ E": [2], "แพทย์ H": [3, 4, 21, 22, 24, 25], "แพทย์ A": [5, 6, 7, 8, 9, 19]}};
 
   window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
   window.addEventListener('hashchange', () => { const p = location.hash.slice(1); if (p && p !== S.page && S.auth && S.settings) go(p); });
