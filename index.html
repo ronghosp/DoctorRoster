@@ -272,6 +272,10 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
         <button class="btn" onclick="print()">พิมพ์</button>
         <input type="file" id="fileCsv" accept=".csv,text/csv" class="hidden">
       </div>
+      <div class="card hidden" id="firstNight" style="padding:10px 14px">
+        <div class="hint" id="fnTitle" style="margin-bottom:6px"></div>
+        <div id="fnBody" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center"></div>
+      </div>
       <div class="gridwrap"><table class="g" id="grid"></table></div>
       <div class="note-in"><b>หมายเหตุ</b><input id="mNote" placeholder="เช่น ANC : แพทย์ H"></div>
       <div class="legend">
@@ -360,9 +364,9 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
 <div id="toast"></div>
 <div id="busy" class="hidden"><div class="spin"></div></div>
 
-<script src="config.js?v=20261127d"></script>
+<script src="config.js?v=20261127e"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
-<script src="wordExport.js?v=20261127d"></script>
-<script src="app.js?v=20261127d"></script>
+<script src="wordExport.js?v=20261127e"></script>
+<script src="app.js?v=20261127e"></script>
 </body>
 </html>
