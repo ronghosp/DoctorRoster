@@ -280,6 +280,12 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
       </div>
       <div class="gridwrap"><table class="g" id="grid"></table></div>
       <div class="note-in"><b>หมายเหตุ</b><input id="mNote" placeholder="เช่น ANC : ชนกนันท์"></div>
+      <div class="card" id="autBox" style="margin-top:12px">
+        <b>ชันสูตรพลิกศพระหว่างเวร ER</b>
+        <div class="hint">1 ชั่วโมงชันสูตร = หักออกจากเวรนั้น 1 ชั่วโมง (เช่น ER 2,200 เหลือ 7 ชม. = 1,925) — ค่าชันสูตรเบิกแยกรายการ · ใช้ในไฟล์หลักฐานการจ่าย (Excel) · เวรดึกให้ใส่วันที่ตามช่วงเช้ามืดที่อยู่เวรจริง</div>
+        <table class="e" id="tAut"></table>
+        <button class="btn ed" id="addAut" style="margin-top:8px">+ เพิ่มรายการชันสูตร</button>
+      </div>
       <div class="legend">
         <span><i style="background:var(--hol);border:1px solid #f5c2c2"></i>วันหยุด (คลิกที่วันที่เพื่อสลับวันหยุด/วันทำการ)</span>
         <span><i style="background:#fff7ed;border:1px solid #fdba74"></i>ชื่อซ้ำในช่วงเวลาเดียวกัน</span>
@@ -340,7 +346,6 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
           <label>หัวเรื่องแบบฟอร์ม</label><input id="payTitle">
           <label>จังหวัด</label><input id="payProv">
           <label>เลขฎีกา (ขึ้นต้น)</label><input id="payDeka" placeholder="พร.0033.305/">
-          <label>ค่าชันสูตร (บาท/ชม.)</label><input id="payAut" type="number" style="width:120px">
           <label>ฟอนต์ใน Excel</label><input id="payFont" placeholder="TH SarabunPSK">
           <label>หัวหน้าผู้ควบคุม</label><input id="payChiefN" placeholder="ชื่อ-สกุล">
           <label>ตำแหน่ง</label><input id="payChiefP">
@@ -386,11 +391,11 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
 <div id="toast"></div>
 <div id="busy" class="hidden"><div class="spin"></div></div>
 
-<script src="config.js?v=20261202a"></script>
+<script src="config.js?v=20261202b"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
 <script src="wordExport.js?v=20261127h"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-<script src="payExport.js?v=20261202a"></script>
-<script src="app.js?v=20261202a"></script>
+<script src="payExport.js?v=20261202b"></script>
+<script src="app.js?v=20261202b"></script>
 </body>
 </html>

@@ -2,7 +2,9 @@
  * ใช้ได้ทั้งในเบราว์เซอร์ (window.ExcelJS) และ Node (ทดสอบ)
  * กติกา: เวร ER เช้า/บ่าย ลงวันที่ของเวรนั้น · เวรดึก 00.30-08.30 ลงวันที่ที่เวรเกิดจริง (= เวรดึกที่บันทึกไว้ของวันก่อนหน้า)
  *        ทำ 2 เวรในวันเดียว = "//" · วันปกติ/วันหยุด ตามวันหยุดของเดือนในระบบ
- *        จำนวนเงิน = (วันปกติ + วันหยุด) × อัตรา + ชั่วโมงชันสูตร × อัตราต่อชั่วโมง (ชั่วโมงกรอกเองใน Excel)
+ *        ชันสูตรพลิกศพระหว่างเวร (month.autopsy) = หักชั่วโมงออกจากเวรนั้น (เบิกค่าชันสูตรแยกรายการ) → เครื่องหมาย "/*"
+ *        เวรนั้นไม่นับในวันปกติ/วันหยุด แต่ไปลงช่อง "ชั่วโมง" = 8 − ชั่วโมงชันสูตร
+ *        จำนวนเงิน = (วันปกติ + วันหยุด) × อัตรา + ชั่วโมง × (อัตรา ÷ 8)
  */
 (function (root) {
   const TH_M = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -11,7 +13,7 @@
 
   const DEFAULT_PAY = () => ({
     title: 'หลักฐานการจ่ายเงินค่าตอบแทนการปฏิบัติงานนอกเวลาราชการ',
-    province: 'แพร่', deka: 'พร.0033.305/', autopsyRate: 275, font: 'TH SarabunPSK',
+    province: 'แพร่', deka: 'พร.0033.305/', font: 'TH SarabunPSK',
     chief: { name: 'นายวิทวัส  จันใจวงค์', pos: 'นายแพทย์ปฏิบัติการ' },
     payer: { name: 'นางทิพากร  ได้พร', pos: 'เจ้าพนักงานการเงินและบัญชีชำนาญงาน' },
     people: [
@@ -30,7 +32,7 @@
     const d = DEFAULT_PAY(); p = p || {};
     return {
       title: p.title || d.title, province: p.province || d.province, deka: p.deka != null ? p.deka : d.deka,
-      autopsyRate: Number(p.autopsyRate) || d.autopsyRate, font: p.font || d.font,
+      font: p.font || d.font,
       chief: Object.assign({}, d.chief, p.chief), payer: Object.assign({}, d.payer, p.payer),
       people: (p.people && p.people.length) ? p.people : d.people
     };
@@ -45,11 +47,17 @@
     const shifts = st.shifts.filter(isEr);
     const rates = [...new Set(shifts.map(s => Number(s.rate || 0)))].sort((a, b) => a - b);
     const days = m.days || {}, first = Object.assign({}, days[0] || {}, o.firstNight || {});
-    const cnt = {}; // nick → rate → day → n
-    const add = (n, r, d) => { if (!n) return; cnt[n] = cnt[n] || {}; cnt[n][r] = cnt[n][r] || {}; cnt[n][r][d] = (cnt[n][r][d] || 0) + 1; };
+    const SH = 8; // ชั่วโมงต่อเวร
+    const aut = {}; (m.autopsy || []).forEach(a => { const k = a.d + '|' + a.key; aut[k] = (aut[k] || 0) + (Number(a.h) || 1); });
+    const cnt = {}; // nick → rate → day → {n: เวรเต็ม, p: เวรถูกหัก, hrs: ชั่วโมงที่เหลือ}
+    const add = (n, r, d, ah) => {
+      if (!n) return; cnt[n] = cnt[n] || {}; cnt[n][r] = cnt[n][r] || {};
+      const c = cnt[n][r][d] = cnt[n][r][d] || { n: 0, p: 0, hrs: 0 };
+      if (ah) { c.p++; c.hrs += Math.max(0, SH - ah); } else c.n++;
+    };
     for (let d = 1; d <= nd; d++) shifts.forEach(s => {
       const n = isNight(s) ? (d === 1 ? first[s.key] : (days[d - 1] || {})[s.key]) : (days[d] || {})[s.key];
-      add(n, Number(s.rate || 0), d);
+      add(n, Number(s.rate || 0), d, aut[d + '|' + s.key]);
     });
     // รายชื่อ: แพทย์ในตั้งค่าแบบฟอร์มการเงิน (เรียงตามนั้น) + ผู้มีเวร ER ที่ไม่อยู่ในรายชื่อ (ต่อท้าย)
     const names = new Set(pay.people.map(p => p.nick).filter(Boolean));
@@ -60,10 +68,14 @@
       return {
         nick, full: info.full || nick, pos: info.pos || '',
         lines: rates.map(rate => {
-          const marks = (cnt[nick] || {})[rate] || {};
-          let normal = 0, holiday = 0;
-          Object.entries(marks).forEach(([d, n]) => { if (hol.has(Number(d))) holiday += n; else normal += n; });
-          return { rate, marks, normal, holiday, amount: (normal + holiday) * rate };
+          const days_ = (cnt[nick] || {})[rate] || {}, marks = {};
+          let normal = 0, holiday = 0, hours = 0;
+          Object.entries(days_).forEach(([d, c]) => {
+            marks[d] = '/'.repeat(c.n + c.p) + (c.p ? '*' : '');
+            if (hol.has(Number(d))) holiday += c.n; else normal += c.n;
+            hours += c.hrs;
+          });
+          return { rate, marks, normal, holiday, hours, amount: (normal + holiday) * rate + hours * rate / SH };
         })
       };
     });
@@ -141,9 +153,9 @@
       p.lines.forEach((ln, j) => {
         const rr = r + j;
         set(rr, 3, ln.rate, { fmt: '#,##0' });
-        for (let d = 1; d <= 31; d++) { const k = ln.marks[d] || 0; const c = set(rr, C0 + d - 1, k ? '/'.repeat(k) : null, { font: { bold: true } }); if (R.hol.has(d)) c.fill = HOLFILL; }
-        set(rr, CN, ln.normal || null); set(rr, CH, ln.holiday || null); set(rr, CHR, null);
-        const RL = `${L(3)}${rr}`, F = `(N(${L(CN)}${rr})+N(${L(CH)}${rr}))*${RL}+N(${L(CHR)}${rr})*${pay.autopsyRate}`;
+        for (let d = 1; d <= 31; d++) { const c = set(rr, C0 + d - 1, ln.marks[d] || null, { font: { bold: true } }); if (R.hol.has(d)) c.fill = HOLFILL; }
+        set(rr, CN, ln.normal || null); set(rr, CH, ln.holiday || null); set(rr, CHR, ln.hours || null);
+        const RL = `${L(3)}${rr}`, F = `(N(${L(CN)}${rr})+N(${L(CH)}${rr}))*${RL}+N(${L(CHR)}${rr})*${RL}/8`;
         set(rr, CA, { formula: F, result: ln.amount }, { fmt: MONEY, align: { horizontal: 'right' } });
         ws.getRow(rr).height = 20;
       });
@@ -170,7 +182,7 @@
     sig(rS, RA, 'ลงชื่อ…………………………………..ผู้จ่ายเงิน');
     sig(rS + 1, LA, `(${pay.chief.name})`); sig(rS + 1, RA, `(${pay.payer.name})`);
     sig(rS + 2, LA, pay.chief.pos); sig(rS + 2, RA, pay.payer.pos);
-    merge(rS + 4, 1, rS + 4, 20, `**หมายเหตุ  /* คือปฏิบัติงานชันสูตรพลิกศพ 1 ชั่วโมง (อัตรา ${pay.autopsyRate} บาท/ชั่วโมง กรอกในช่อง "ชั่วโมง")`, { align: { horizontal: 'left' }, font: { size: FS - 1 } });
+    merge(rS + 4, 1, rS + 4, 20, '**หมายเหตุ  /* คือปฏิบัติงานชันสูตรพลิกศพ 1 ชั่วโมง (หักออกจากเวร ลงในช่อง "ชั่วโมง" คิดชั่วโมงละ อัตรา ÷ 8 — ค่าชันสูตรเบิกแยกรายการ)', { align: { horizontal: 'left' }, font: { size: FS - 1 } });
     for (let y = rT; y <= rS + 4; y++) if (!ws.getRow(y).height) ws.getRow(y).height = 21;
     for (let y = 1; y <= 3; y++) ws.getRow(y).height = 23;
 

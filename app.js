@@ -231,13 +231,35 @@
     return null;
   }
   function normMonth(m, pool) {
-    m.days = m.days || {}; m.dayDays = m.dayDays || {}; m.leave = m.leave || {};
+    m.days = m.days || {}; m.dayDays = m.dayDays || {}; m.leave = m.leave || {}; m.autopsy = m.autopsy || [];
     if (!m.pool || !m.pool.length) m.pool = pool || S.settings.doctors.map(n => ({ name: n, on: true }));
     const seen = new Set(m.pool.map(p => p.name));
     [m.days, m.dayDays].forEach(o => Object.values(o).forEach(r => Object.values(r).forEach(n => { if (n && !seen.has(n)) { seen.add(n); m.pool.push({ name: n, on: true }); } })));
     Object.keys(m.leave).forEach(n => { if (!seen.has(n)) { seen.add(n); m.pool.push({ name: n, on: true }); } });
   }
-  function renderAll() { renderGrid(); drawFirstNight(); drawPool(); drawDay(); setStatus(); }
+  function renderAll() { renderGrid(); drawFirstNight(); drawPool(); drawDay(); drawAut(); setStatus(); }
+  // ----- ชันสูตรพลิกศพระหว่างเวร ER (หักชั่วโมงเวร) -----
+  const erShifts = () => activeShifts().filter(PayExport.isEr);
+  function autWho(a) {
+    const s = activeShifts().find(x => x.key === a.key); if (!s) return '';
+    if (WordExport.isNight(s)) return a.d == 1 ? ((S.prevNight || {})[s.key] || (S.cur.days[0] || {})[s.key] || '') : ((S.cur.days[a.d - 1] || {})[s.key] || '');
+    return (S.cur.days[a.d] || {})[s.key] || '';
+  }
+  function drawAut() {
+    if (!S.cur) return;
+    const ed = can('admin', 'editor'), A = S.cur.autopsy, sh = erShifts(), nd = nDays(S.cur.month);
+    const shName = s => [s.sub || s.group, s.label, s.time].filter(Boolean).join(' ');
+    $('tAut').innerHTML = !A.length ? '<tr><td style="color:var(--mut)">ไม่มีรายการ</td></tr>' :
+      '<tr><th style="width:110px">วันที่</th><th>เวร</th><th style="width:110px">ชั่วโมงชันสูตร</th><th>แพทย์เวร</th><th style="width:40px"></th></tr>' +
+      A.map((a, i) => `<tr><td><select data-i="${i}" data-f="d" ${ed ? '' : 'disabled'}>${Array.from({ length: nd }, (_, j) => `<option${+a.d === j + 1 ? ' selected' : ''}>${j + 1}</option>`).join('')}</select></td>
+        <td><select data-i="${i}" data-f="key" ${ed ? '' : 'disabled'}>${sh.map(s => `<option value="${s.key}"${a.key === s.key ? ' selected' : ''}>${esc(shName(s))}</option>`).join('')}</select></td>
+        <td><input type="number" min="1" max="8" data-i="${i}" data-f="h" value="${a.h || 1}" ${ed ? '' : 'disabled'}></td>
+        <td>${esc(autWho(a)) || '<span style="color:#b91c1c">ไม่มีแพทย์ในเวรนี้</span>'}</td>
+        <td>${ed ? `<button class="x" data-del="${i}">×</button>` : ''}</td></tr>`).join('');
+  }
+  $('tAut').onchange = e => { const t = e.target, i = t.dataset.i; if (i == null) return; const a = S.cur.autopsy[i]; const f = t.dataset.f; a[f] = f === 'key' ? t.value : f === 'd' ? Number(t.value) : Math.max(1, Math.min(8, Number(t.value) || 1)); markDirty(); drawAut(); };
+  $('tAut').onclick = e => { const i = e.target.dataset.del; if (i == null) return; S.cur.autopsy.splice(+i, 1); markDirty(); drawAut(); };
+  $('addAut').onclick = () => { const sh = erShifts(); if (!sh.length) return toast('ไม่มีเวร ER ในตั้งค่า'); S.cur.autopsy.push({ d: 1, key: (sh.find(s => s.key === 'EA') || sh[0]).key, h: 1 }); markDirty(); drawAut(); };
   const poolNames = () => S.cur.pool.filter(p => p.on && p.name).map(p => p.name);
   const onLeave = (n, d) => !!n && (S.cur.leave[n] || []).includes(Number(d));
 
@@ -304,6 +326,7 @@
     const linked = linkNight(d, sel.dataset.k, sel.value, old);
     if (onLeave(sel.value, d)) toast(`⚠ ${sel.value} ลาวันที่ ${d}`);
     if (linked.length) { renderGrid(); drawFirstNight(); }
+    drawAut();
     markDirty(); checkConflicts();
   });
   // รูปแบบเวร: วันธรรมดา 1 คน = ER บ่าย→ดึก · วันหยุด 2 คน = ER เช้า+บ่าย และ วอร์ด เช้า+บ่าย แล้วต่อ ER ดึก
@@ -356,7 +379,7 @@
   $('btnSave').onclick = () => run(async () => {
     if ((checkConflicts() + checkDay()) && !confirm('มีช่องที่ต้องตรวจสอบ (สีแดง = จัดเวรตรงวันลา, สีส้ม = ชื่อซ้ำในช่วงเวลาเดียวกัน) ยืนยันบันทึกหรือไม่?')) return;
     const c = S.cur;
-    const data = { month: c.month, days: c.days, dayDays: c.dayDays, leave: c.leave, pool: c.pool, holidays: c.holidays, note: c.note || '' };
+    const data = { month: c.month, days: c.days, dayDays: c.dayDays, leave: c.leave, pool: c.pool, holidays: c.holidays, note: c.note || '', autopsy: c.autopsy || [] };
     const r = await api('saveMonth', { data, baseUpdatedAt: c.updatedAt || 0 });
     S.cur = r; normMonth(S.cur); S.dirty = false;
     if (!S.months.find(m => m.month === r.month)) { S.months.push({ month: r.month }); fillMonthSelects(); }
@@ -755,7 +778,7 @@
     $('setLvCol').value = draft.leaveCsvCol || 'AA';
     drawDocs(); drawShifts(); drawRooms(); drawPay();
   }
-  const PAY_IN = { payTitle: 'title', payProv: 'province', payDeka: 'deka', payAut: 'autopsyRate', payFont: 'font' };
+  const PAY_IN = { payTitle: 'title', payProv: 'province', payDeka: 'deka', payFont: 'font' };
   function drawPay() {
     const p = draft.pay;
     Object.entries(PAY_IN).forEach(([id, f]) => $(id).value = p[f]);
@@ -772,7 +795,7 @@
   $('addPay').onclick = () => { draft.pay.people.push({ nick: '', full: '', pos: 'นายแพทย์ปฏิบัติการ' }); drawPay(); };
   function readPay() {
     const p = draft.pay;
-    Object.entries(PAY_IN).forEach(([id, f]) => p[f] = f === 'autopsyRate' ? Number($(id).value) || 0 : $(id).value.trim());
+    Object.entries(PAY_IN).forEach(([id, f]) => p[f] = $(id).value.trim());
     p.chief = { name: $('payChiefN').value.trim(), pos: $('payChiefP').value.trim() };
     p.payer = { name: $('payPayerN').value.trim(), pos: $('payPayerP').value.trim() };
     p.people = p.people.map(r => ({ nick: String(r.nick || '').trim(), full: String(r.full || '').trim(), pos: String(r.pos || '').trim() })).filter(r => r.nick);
