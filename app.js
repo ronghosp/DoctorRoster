@@ -726,19 +726,56 @@
     download(new Blob([csv], { type: 'text/csv' }), `สรุปค่าตอบแทนเวร_${label(lastSum.k)}.csv`);
   };
 
+  // ===================== หลักฐานการจ่าย (Excel) =====================
+  $('btnPayXlsx').onclick = () => run(async () => {
+    if (!window.ExcelJS) throw new Error('โหลดไลบรารี Excel ไม่สำเร็จ ตรวจสอบอินเทอร์เน็ต');
+    const k = $('sMon').value;
+    const m = (S.cur && S.cur.month === k) ? S.cur : await api('getMonth', { month: k });
+    if (!m) throw new Error('ยังไม่มีตารางเวรเดือน ' + label(k));
+    const firstNight = (S.cur && S.cur.month === k) ? S.prevNight : await prevMonthNight(k);
+    const { wb, data } = PayExport.buildErPayWorkbook(window.ExcelJS, { settings: S.settings, month: m, firstNight });
+    const buf = await wb.xlsx.writeBuffer();
+    const [y, mm] = k.split('-');
+    download(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `หลักฐานการจ่ายค่าตอบแทน_ER_${TH_M[mm - 1]}_${y}.xlsx`);
+    const miss = data.people.filter(p => p.full === p.nick).map(p => p.nick);
+    toast(`ดาวน์โหลดแล้ว รวม ${fmt(data.total)} บาท` + (miss.length ? ` · ยังไม่มีชื่อ-สกุลของ ${miss.join(', ')} (ตั้งค่า → แบบฟอร์มการเงิน)` : '') + (S.dirty ? ' · ตารางยังไม่บันทึก' : ''), miss.length ? 7000 : 3500);
+  });
+
   // ===================== SETTINGS =====================
   let draft = null;
   $('stabs').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     document.querySelectorAll('#stabs button').forEach(x => x.classList.toggle('on', x === b));
-    ['gen', 'doc', 'sh', 'rm', 'hol'].forEach(t => $('st-' + t).classList.toggle('hidden', t !== b.dataset.t));
+    ['gen', 'doc', 'sh', 'rm', 'hol', 'pay'].forEach(t => $('st-' + t).classList.toggle('hidden', t !== b.dataset.t));
   };
   function renderSettings() {
     draft = JSON.parse(JSON.stringify(S.settings));
     $('setHosp').value = draft.hospital; $('setTitle').value = draft.title; $('setFont').value = draft.font || 'Sarabun';
     $('setHol').value = (draft.holidays || []).join('\n');
     $('setLvCol').value = draft.leaveCsvCol || 'AA';
-    drawDocs(); drawShifts(); drawRooms();
+    drawDocs(); drawShifts(); drawRooms(); drawPay();
+  }
+  const PAY_IN = { payTitle: 'title', payProv: 'province', payDeka: 'deka', payAut: 'autopsyRate', payFont: 'font' };
+  function drawPay() {
+    const p = draft.pay;
+    Object.entries(PAY_IN).forEach(([id, f]) => $(id).value = p[f]);
+    $('payChiefN').value = p.chief.name; $('payChiefP').value = p.chief.pos; $('payPayerN').value = p.payer.name; $('payPayerP').value = p.payer.pos;
+    $('tPay').innerHTML = '<tr><th style="width:40px">#</th><th style="width:140px">ชื่อในตาราง</th><th>ชื่อ-สกุล (ในแบบฟอร์ม)</th><th>ตำแหน่ง</th><th style="width:120px"></th></tr>' +
+      p.people.map((r, i) => `<tr><td>${i + 1}</td>${['nick', 'full', 'pos'].map(f => `<td><input data-i="${i}" data-f="${f}" value="${esc(r[f])}"></td>`).join('')}<td><button class="btn ghost" data-up="${i}">↑</button> <button class="btn ghost" data-dn="${i}">↓</button> <button class="x" data-del="${i}">×</button></td></tr>`).join('');
+  }
+  $('tPay').oninput = e => { const t = e.target, i = t.dataset.i; if (i != null) draft.pay.people[i][t.dataset.f] = t.value; };
+  $('tPay').onclick = e => {
+    const t = e.target.dataset, a = draft.pay.people;
+    if (t.up != null) mv(a, +t.up, -1); else if (t.dn != null) mv(a, +t.dn, 1); else if (t.del != null) a.splice(+t.del, 1); else return;
+    drawPay();
+  };
+  $('addPay').onclick = () => { draft.pay.people.push({ nick: '', full: '', pos: 'นายแพทย์ปฏิบัติการ' }); drawPay(); };
+  function readPay() {
+    const p = draft.pay;
+    Object.entries(PAY_IN).forEach(([id, f]) => p[f] = f === 'autopsyRate' ? Number($(id).value) || 0 : $(id).value.trim());
+    p.chief = { name: $('payChiefN').value.trim(), pos: $('payChiefP').value.trim() };
+    p.payer = { name: $('payPayerN').value.trim(), pos: $('payPayerP').value.trim() };
+    p.people = p.people.map(r => ({ nick: String(r.nick || '').trim(), full: String(r.full || '').trim(), pos: String(r.pos || '').trim() })).filter(r => r.nick);
   }
   const mv = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
   function drawDocs() {
@@ -796,6 +833,7 @@
     draft.hospital = $('setHosp').value.trim(); draft.title = $('setTitle').value.trim(); draft.font = $('setFont').value.trim() || 'Sarabun';
     draft.holidays = $('setHol').value.split('\n').map(s => s.trim()).filter(Boolean);
     draft.doctors = [...new Set(draft.doctors.filter(Boolean))];
+    readPay();
     const r = await api('saveSettings', { settings: draft });
     S.settings = normSettings(r); renderAll(); toast('บันทึกการตั้งค่าแล้ว');
   });
@@ -822,7 +860,7 @@
   function normSettings(s) {
     const d = DEFAULT_SETTINGS(); s = s || {};
     const shifts = (s.shifts && s.shifts.length) ? s.shifts : d.shifts;
-    return { hospital: s.hospital || d.hospital, title: s.title || d.title, font: s.font || 'Sarabun', doctors: s.doctors || d.doctors, shifts, rooms: (s.rooms && s.rooms.length) ? s.rooms.map(r => r.fixed === undefined ? Object.assign({}, r, { fixed: (d.rooms.find(x => x.k === r.k) || {}).fixed || '' }) : r) : d.rooms, leaveCsvCol: s.leaveCsvCol || 'AA', holidays: s.holidays || d.holidays };
+    return { hospital: s.hospital || d.hospital, title: s.title || d.title, font: s.font || 'Sarabun', doctors: s.doctors || d.doctors, shifts, rooms: (s.rooms && s.rooms.length) ? s.rooms.map(r => r.fixed === undefined ? Object.assign({}, r, { fixed: (d.rooms.find(x => x.k === r.k) || {}).fixed || '' }) : r) : d.rooms, leaveCsvCol: s.leaveCsvCol || 'AA', holidays: s.holidays || d.holidays, pay: PayExport.normPay(s.pay) };
   }
   function DEFAULT_SETTINGS() {
     return {

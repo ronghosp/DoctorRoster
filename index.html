@@ -296,6 +296,7 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
         <span class="sp"></span>
         <button class="btn" onclick="print()">พิมพ์</button>
         <button class="btn" id="btnSumCsv">⬇ CSV</button>
+        <button class="btn pri" id="btnPayXlsx" title="แบบฟอร์มให้การเงินพิมพ์ (เวร ER ทั้งเดือน)">⬇ หลักฐานการจ่าย ER (Excel)</button>
       </div>
       <div class="kpis" id="kpis"></div>
       <div class="card" style="overflow:auto"><h3 style="margin:0 0 10px" id="sTitle"></h3><table class="s" id="sum"></table></div>
@@ -304,7 +305,7 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
     <!-- settings -->
     <div class="page hidden" id="p-settings">
       <div class="tabs" id="stabs">
-        <button data-t="gen" class="on">ทั่วไป</button><button data-t="doc">รายชื่อแพทย์</button><button data-t="sh">เวรนอกเวลา/อัตรา</button><button data-t="rm">ห้องตรวจในเวลา</button><button data-t="hol">วันหยุด</button>
+        <button data-t="gen" class="on">ทั่วไป</button><button data-t="doc">รายชื่อแพทย์</button><button data-t="sh">เวรนอกเวลา/อัตรา</button><button data-t="rm">ห้องตรวจในเวลา</button><button data-t="hol">วันหยุด</button><button data-t="pay">แบบฟอร์มการเงิน</button>
       </div>
       <div class="card" id="st-gen">
         <div class="frm">
@@ -332,6 +333,24 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
       <div class="card hidden" id="st-hol">
         <div class="hint">บรรทัดละ 1 วัน รูปแบบ <b>MM-DD|ชื่อวัน</b> = ทุกปี หรือ <b>YYYY-MM-DD|ชื่อวัน</b> (ปี ค.ศ.) = เฉพาะปีนั้น เช่น วันหยุดชดเชย/วันหยุดพิเศษ · ใช้ตอนสร้างเดือนใหม่ (เสาร์-อาทิตย์เป็นวันหยุดอัตโนมัติ)</div>
         <textarea id="setHol" rows="18" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;font-family:inherit"></textarea>
+      </div>
+      <div class="card hidden" id="st-pay">
+        <div class="hint">ใช้สร้างไฟล์ Excel "หลักฐานการจ่ายเงินค่าตอบแทนการปฏิบัติงานนอกเวลาราชการ" (เวร ER) ที่หน้าสรุปค่าตอบแทน</div>
+        <div class="frm">
+          <label>หัวเรื่องแบบฟอร์ม</label><input id="payTitle">
+          <label>จังหวัด</label><input id="payProv">
+          <label>เลขฎีกา (ขึ้นต้น)</label><input id="payDeka" placeholder="พร.0033.305/">
+          <label>ค่าชันสูตร (บาท/ชม.)</label><input id="payAut" type="number" style="width:120px">
+          <label>ฟอนต์ใน Excel</label><input id="payFont" placeholder="TH SarabunPSK">
+          <label>หัวหน้าผู้ควบคุม</label><input id="payChiefN" placeholder="ชื่อ-สกุล">
+          <label>ตำแหน่ง</label><input id="payChiefP">
+          <label>ผู้จ่ายเงิน</label><input id="payPayerN" placeholder="ชื่อ-สกุล">
+          <label>ตำแหน่ง</label><input id="payPayerP">
+        </div>
+        <h4 style="margin:18px 0 6px">ชื่อ-สกุล และตำแหน่งแพทย์ในแบบฟอร์ม</h4>
+        <div class="hint">"ชื่อในตาราง" ต้องตรงกับชื่อที่ใช้จัดเวร · ลำดับแถว = ลำดับในแบบฟอร์ม</div>
+        <div style="overflow:auto"><table class="e" id="tPay"></table></div>
+        <button class="btn" id="addPay" style="margin-top:10px">+ เพิ่มแพทย์</button>
       </div>
       <button class="btn pri" id="btnSaveSet">บันทึกการตั้งค่า</button>
     </div>
@@ -367,9 +386,11 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
 <div id="toast"></div>
 <div id="busy" class="hidden"><div class="spin"></div></div>
 
-<script src="config.js?v=20261127h"></script>
+<script src="config.js?v=20261202a"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
 <script src="wordExport.js?v=20261127h"></script>
-<script src="app.js?v=20261127h"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="payExport.js?v=20261202a"></script>
+<script src="app.js?v=20261202a"></script>
 </body>
 </html>
