@@ -776,6 +776,7 @@
     $('setHosp').value = draft.hospital; $('setTitle').value = draft.title; $('setFont').value = draft.font || 'Sarabun';
     $('setHol').value = (draft.holidays || []).join('\n');
     $('setLvCol').value = draft.leaveCsvCol || 'AA';
+    docRows = draft.doctors.map(n => Object.assign({ nick: n, full: '', pos: '' }, draft.doctorInfo[n] || {}, { nick: n }));
     drawDocs(); drawShifts(); drawRooms(); drawPay();
   }
   const PAY_IN = { payTitle: 'title', payProv: 'province', payDeka: 'deka', payFont: 'font' };
@@ -783,36 +784,34 @@
     const p = draft.pay;
     Object.entries(PAY_IN).forEach(([id, f]) => $(id).value = p[f]);
     $('payChiefN').value = p.chief.name; $('payChiefP').value = p.chief.pos; $('payPayerN').value = p.payer.name; $('payPayerP').value = p.payer.pos;
-    $('tPay').innerHTML = '<tr><th style="width:40px">#</th><th style="width:140px">ชื่อในตาราง</th><th>ชื่อ-สกุล (ในแบบฟอร์ม)</th><th>ตำแหน่ง</th><th style="width:120px"></th></tr>' +
-      p.people.map((r, i) => `<tr><td>${i + 1}</td>${['nick', 'full', 'pos'].map(f => `<td><input data-i="${i}" data-f="${f}" value="${esc(r[f])}"></td>`).join('')}<td><button class="btn ghost" data-up="${i}">↑</button> <button class="btn ghost" data-dn="${i}">↓</button> <button class="x" data-del="${i}">×</button></td></tr>`).join('');
   }
-  $('tPay').oninput = e => { const t = e.target, i = t.dataset.i; if (i != null) draft.pay.people[i][t.dataset.f] = t.value; };
-  $('tPay').onclick = e => {
-    const t = e.target.dataset, a = draft.pay.people;
-    if (t.up != null) mv(a, +t.up, -1); else if (t.dn != null) mv(a, +t.dn, 1); else if (t.del != null) a.splice(+t.del, 1); else return;
-    drawPay();
-  };
-  $('addPay').onclick = () => { draft.pay.people.push({ nick: '', full: '', pos: 'นายแพทย์ปฏิบัติการ' }); drawPay(); };
   function readPay() {
     const p = draft.pay;
     Object.entries(PAY_IN).forEach(([id, f]) => p[f] = $(id).value.trim());
     p.chief = { name: $('payChiefN').value.trim(), pos: $('payChiefP').value.trim() };
     p.payer = { name: $('payPayerN').value.trim(), pos: $('payPayerP').value.trim() };
-    p.people = p.people.map(r => ({ nick: String(r.nick || '').trim(), full: String(r.full || '').trim(), pos: String(r.pos || '').trim() })).filter(r => r.nick);
+    delete p.people;
   }
   const mv = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
+  // รายชื่อแพทย์: ชื่อในตาราง (สั้น) + ชื่อ-สกุล/ตำแหน่ง (ใช้ในแบบฟอร์มการเงิน)
+  let docRows = [];
+  const nickOf = full => String(full || '').trim().replace(/^(นางสาว|น\.ส\.|นาย|นาง|พญ\.|นพ\.|ดร\.)\s*/, '').split(/\s+/)[0] || '';
   function drawDocs() {
-    $('tDoc').innerHTML = '<tr><th style="width:50px">#</th><th>ชื่อในตาราง</th><th style="width:120px"></th></tr>' +
-      draft.doctors.map((n, i) => `<tr><td>${i + 1}</td><td><input data-i="${i}" value="${esc(n)}"></td><td><button class="btn ghost" data-up="${i}">↑</button> <button class="btn ghost" data-dn="${i}">↓</button> <button class="x" data-del="${i}">×</button></td></tr>`).join('');
+    $('tDoc').innerHTML = '<tr><th style="width:40px">#</th><th style="width:150px">ชื่อในตาราง</th><th>ชื่อ-สกุล (เช่น น.ส.นภัสสร  สัญญา)</th><th style="width:220px">ตำแหน่ง</th><th style="width:120px"></th></tr>' +
+      docRows.map((r, i) => `<tr><td>${i + 1}</td>${['nick', 'full', 'pos'].map(f => `<td><input data-i="${i}" data-f="${f}" value="${esc(r[f])}"${f === 'nick' ? ' placeholder="เว้นว่าง = ใช้ชื่อต้น"' : ''}></td>`).join('')}<td><button class="btn ghost" data-up="${i}">↑</button> <button class="btn ghost" data-dn="${i}">↓</button> <button class="x" data-del="${i}">×</button></td></tr>`).join('');
   }
-  $('tDoc').oninput = e => { if (e.target.dataset.i != null) draft.doctors[e.target.dataset.i] = e.target.value.trim(); };
+  $('tDoc').oninput = e => { const t = e.target, i = t.dataset.i; if (i != null) docRows[i][t.dataset.f] = t.value; };
+  $('tDoc').addEventListener('change', e => { // พิมพ์ชื่อ-สกุลแล้วช่องชื่อในตารางว่าง → เติมชื่อต้นให้
+    const t = e.target, i = t.dataset.i; if (i == null || t.dataset.f !== 'full' || docRows[i].nick.trim()) return;
+    docRows[i].nick = nickOf(t.value); drawDocs();
+  });
   $('tDoc').onclick = e => {
     const t = e.target.dataset;
-    if (t.up != null) mv(draft.doctors, +t.up, -1); else if (t.dn != null) mv(draft.doctors, +t.dn, 1);
-    else if (t.del != null) draft.doctors.splice(+t.del, 1); else return;
+    if (t.up != null) mv(docRows, +t.up, -1); else if (t.dn != null) mv(docRows, +t.dn, 1);
+    else if (t.del != null) docRows.splice(+t.del, 1); else return;
     drawDocs();
   };
-  $('addDoc').onclick = () => { draft.doctors.push(''); drawDocs(); const ins = $('tDoc').querySelectorAll('input'); ins[ins.length - 1].focus(); };
+  $('addDoc').onclick = () => { docRows.push({ nick: '', full: '', pos: 'นายแพทย์ปฏิบัติการ' }); drawDocs(); const ins = $('tDoc').querySelectorAll('input[data-f=full]'); ins[ins.length - 1].focus(); };
 
   const SH_F = [['group', 'กลุ่ม'], ['sub', 'กลุ่มย่อย'], ['label', 'ช่วง'], ['time', 'เวลา'], ['rate', 'อัตรา (บาท)'], ['csvCol', 'คอลัมน์ CSV']];
   function drawShifts() {
@@ -855,7 +854,9 @@
     draft.leaveCsvCol = $('setLvCol').value.trim().toUpperCase() || 'AA';
     draft.hospital = $('setHosp').value.trim(); draft.title = $('setTitle').value.trim(); draft.font = $('setFont').value.trim() || 'Sarabun';
     draft.holidays = $('setHol').value.split('\n').map(s => s.trim()).filter(Boolean);
-    draft.doctors = [...new Set(draft.doctors.filter(Boolean))];
+    docRows.forEach(r => { r.full = String(r.full || '').trim(); r.pos = String(r.pos || '').trim(); r.nick = String(r.nick || '').trim() || nickOf(r.full); });
+    draft.doctors = [...new Set(docRows.map(r => r.nick).filter(Boolean))];
+    docRows.filter(r => r.nick).forEach(r => draft.doctorInfo[r.nick] = { full: r.full, pos: r.pos });
     readPay();
     const r = await api('saveSettings', { settings: draft });
     S.settings = normSettings(r); renderAll(); toast('บันทึกการตั้งค่าแล้ว');
@@ -883,7 +884,7 @@
   function normSettings(s) {
     const d = DEFAULT_SETTINGS(); s = s || {};
     const shifts = (s.shifts && s.shifts.length) ? s.shifts : d.shifts;
-    return { hospital: s.hospital || d.hospital, title: s.title || d.title, font: s.font || 'Sarabun', doctors: s.doctors || d.doctors, shifts, rooms: (s.rooms && s.rooms.length) ? s.rooms.map(r => r.fixed === undefined ? Object.assign({}, r, { fixed: (d.rooms.find(x => x.k === r.k) || {}).fixed || '' }) : r) : d.rooms, leaveCsvCol: s.leaveCsvCol || 'AA', holidays: s.holidays || d.holidays, pay: PayExport.normPay(s.pay) };
+    return { hospital: s.hospital || d.hospital, title: s.title || d.title, font: s.font || 'Sarabun', doctors: s.doctors || d.doctors, shifts, rooms: (s.rooms && s.rooms.length) ? s.rooms.map(r => r.fixed === undefined ? Object.assign({}, r, { fixed: (d.rooms.find(x => x.k === r.k) || {}).fixed || '' }) : r) : d.rooms, leaveCsvCol: s.leaveCsvCol || 'AA', holidays: s.holidays || d.holidays, pay: PayExport.normPay(s.pay), doctorInfo: PayExport.normInfo(s) };
   }
   function DEFAULT_SETTINGS() {
     return {
