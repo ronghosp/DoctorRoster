@@ -48,7 +48,8 @@
     switch (action) {
       case 'init': return { settings: db.settings, user, months: Object.values(db.months).map(m => ({ month: m.month, updatedAt: m.updatedAt, updatedBy: m.updatedBy })) };
       case 'getMonth': return db.months[p.month] || null;
-      case 'saveMonth': { const d = Object.assign({}, p.data, { updatedAt: Date.now(), updatedBy: user.email }); db.months[d.month] = d; demoSave(db); return d; }
+      case 'saveMonth': { const old = db.months[p.data.month] || {}; const d = Object.assign({}, p.data, { autopsy: old.autopsy || [], updatedAt: Date.now(), updatedBy: user.email }); db.months[d.month] = d; demoSave(db); return d; }
+      case 'saveAutopsy': { const m = db.months[p.month]; if (!m) throw new Error('ยังไม่มีตารางเวรเดือนนี้'); m.autopsy = p.autopsy || []; demoSave(db); return m.autopsy; }
       case 'saveSettings': db.settings = p.settings; demoSave(db); return db.settings;
       case 'listUsers': return db.users;
       case 'saveUsers': db.users = p.users; demoSave(db); return db.users;
@@ -237,29 +238,7 @@
     [m.days, m.dayDays].forEach(o => Object.values(o).forEach(r => Object.values(r).forEach(n => { if (n && !seen.has(n)) { seen.add(n); m.pool.push({ name: n, on: true }); } })));
     Object.keys(m.leave).forEach(n => { if (!seen.has(n)) { seen.add(n); m.pool.push({ name: n, on: true }); } });
   }
-  function renderAll() { renderGrid(); drawFirstNight(); drawPool(); drawDay(); drawAut(); setStatus(); }
-  // ----- ชันสูตรพลิกศพระหว่างเวร ER (หักชั่วโมงเวร) -----
-  const erShifts = () => activeShifts().filter(PayExport.isEr);
-  function autWho(a) {
-    const s = activeShifts().find(x => x.key === a.key); if (!s) return '';
-    if (WordExport.isNight(s)) return a.d == 1 ? ((S.prevNight || {})[s.key] || (S.cur.days[0] || {})[s.key] || '') : ((S.cur.days[a.d - 1] || {})[s.key] || '');
-    return (S.cur.days[a.d] || {})[s.key] || '';
-  }
-  function drawAut() {
-    if (!S.cur) return;
-    const ed = can('admin', 'editor'), A = S.cur.autopsy, sh = erShifts(), nd = nDays(S.cur.month);
-    const shName = s => [s.sub || s.group, s.label, s.time].filter(Boolean).join(' ');
-    $('tAut').innerHTML = !A.length ? '<tr><td style="color:var(--mut)">ไม่มีรายการ</td></tr>' :
-      '<tr><th style="width:110px">วันที่</th><th>เวร</th><th style="width:110px">ชั่วโมงชันสูตร</th><th>แพทย์เวร</th><th style="width:40px"></th></tr>' +
-      A.map((a, i) => `<tr><td><select data-i="${i}" data-f="d" ${ed ? '' : 'disabled'}>${Array.from({ length: nd }, (_, j) => `<option${+a.d === j + 1 ? ' selected' : ''}>${j + 1}</option>`).join('')}</select></td>
-        <td><select data-i="${i}" data-f="key" ${ed ? '' : 'disabled'}>${sh.map(s => `<option value="${s.key}"${a.key === s.key ? ' selected' : ''}>${esc(shName(s))}</option>`).join('')}</select></td>
-        <td><input type="number" min="1" max="8" data-i="${i}" data-f="h" value="${a.h || 1}" ${ed ? '' : 'disabled'}></td>
-        <td>${esc(autWho(a)) || '<span style="color:#b91c1c">ไม่มีแพทย์ในเวรนี้</span>'}</td>
-        <td>${ed ? `<button class="x" data-del="${i}">×</button>` : ''}</td></tr>`).join('');
-  }
-  $('tAut').onchange = e => { const t = e.target, i = t.dataset.i; if (i == null) return; const a = S.cur.autopsy[i]; const f = t.dataset.f; a[f] = f === 'key' ? t.value : f === 'd' ? Number(t.value) : Math.max(1, Math.min(8, Number(t.value) || 1)); markDirty(); drawAut(); };
-  $('tAut').onclick = e => { const i = e.target.dataset.del; if (i == null) return; S.cur.autopsy.splice(+i, 1); markDirty(); drawAut(); };
-  $('addAut').onclick = () => { const sh = erShifts(); if (!sh.length) return toast('ไม่มีเวร ER ในตั้งค่า'); S.cur.autopsy.push({ d: 1, key: (sh.find(s => s.key === 'EA') || sh[0]).key, h: 1 }); markDirty(); drawAut(); };
+  function renderAll() { renderGrid(); drawFirstNight(); drawPool(); drawDay(); setStatus(); }
   const poolNames = () => S.cur.pool.filter(p => p.on && p.name).map(p => p.name);
   const onLeave = (n, d) => !!n && (S.cur.leave[n] || []).includes(Number(d));
 
@@ -326,7 +305,6 @@
     const linked = linkNight(d, sel.dataset.k, sel.value, old);
     if (onLeave(sel.value, d)) toast(`⚠ ${sel.value} ลาวันที่ ${d}`);
     if (linked.length) { renderGrid(); drawFirstNight(); }
-    drawAut();
     markDirty(); checkConflicts();
   });
   // รูปแบบเวร: วันธรรมดา 1 คน = ER บ่าย→ดึก · วันหยุด 2 คน = ER เช้า+บ่าย และ วอร์ด เช้า+บ่าย แล้วต่อ ER ดึก
@@ -379,7 +357,7 @@
   $('btnSave').onclick = () => run(async () => {
     if ((checkConflicts() + checkDay()) && !confirm('มีช่องที่ต้องตรวจสอบ (สีแดง = จัดเวรตรงวันลา, สีส้ม = ชื่อซ้ำในช่วงเวลาเดียวกัน) ยืนยันบันทึกหรือไม่?')) return;
     const c = S.cur;
-    const data = { month: c.month, days: c.days, dayDays: c.dayDays, leave: c.leave, pool: c.pool, holidays: c.holidays, note: c.note || '', autopsy: c.autopsy || [] };
+    const data = { month: c.month, days: c.days, dayDays: c.dayDays, leave: c.leave, pool: c.pool, holidays: c.holidays, note: c.note || '' }; // autopsy บันทึกแยกที่หน้าสรุปค่าตอบแทน
     const r = await api('saveMonth', { data, baseUpdatedAt: c.updatedAt || 0 });
     S.cur = r; normMonth(S.cur); S.dirty = false;
     if (!S.months.find(m => m.month === r.month)) { S.months.push({ month: r.month }); fillMonthSelects(); }
@@ -736,7 +714,51 @@
     $('kpis').innerHTML = [['รวมค่าตอบแทน', fmt(gAmt) + ' ฿'], ['จำนวนเวรทั้งหมด', gCnt], ['แพทย์ที่ขึ้นเวร', names.length + ' คน'], ['วันหยุดในช่วงนี้', hol + ' วัน']]
       .map(([a, b]) => `<div class="kpi"><span>${a}</span><b>${b}</b></div>`).join('');
     lastSum = { k, rgTxt, shifts, names, rows };
+    await loadAut(k, m);
   }
+
+  // ----- ชันสูตรพลิกศพระหว่างเวร ER (การเงินบันทึก · หักชั่วโมงเวร) -----
+  let AUT = null; // { k, m, firstNight, list, dirty }
+  const erShifts = () => activeShifts().filter(PayExport.isEr);
+  async function loadAut(k, m) {
+    if (AUT && AUT.k === k && AUT.dirty) { AUT.m = m; drawAut(); return; }
+    const firstNight = (S.cur && S.cur.month === k) ? S.prevNight : await prevMonthNight(k);
+    AUT = { k, m, firstNight, list: JSON.parse(JSON.stringify((m && m.autopsy) || [])), dirty: false };
+    drawAut();
+  }
+  function autWho(a) {
+    const s = activeShifts().find(x => x.key === a.key), days = (AUT.m && AUT.m.days) || {}; if (!s) return '';
+    if (WordExport.isNight(s)) return a.d == 1 ? ((AUT.firstNight || {})[s.key] || (days[0] || {})[s.key] || '') : ((days[a.d - 1] || {})[s.key] || '');
+    return (days[a.d] || {})[s.key] || '';
+  }
+  function drawAut() {
+    const box = $('autBox'); if (!AUT) return;
+    box.classList.toggle('hidden', !AUT.m);
+    if (!AUT.m) return;
+    const A = AUT.list, sh = erShifts(), nd = nDays(AUT.k);
+    const shName = s => [s.sub || s.group, s.label, s.time].filter(Boolean).join(' ');
+    $('tAut').innerHTML = !A.length ? '<tr><td style="color:var(--mut)">ไม่มีรายการ</td></tr>' :
+      '<tr><th style="width:110px">วันที่</th><th>เวร</th><th style="width:110px">ชั่วโมงชันสูตร</th><th>แพทย์เวร</th><th style="width:40px"></th></tr>' +
+      A.map((a, i) => `<tr><td><select data-i="${i}" data-f="d">${Array.from({ length: nd }, (_, j) => `<option${+a.d === j + 1 ? ' selected' : ''}>${j + 1}</option>`).join('')}</select></td>
+        <td><select data-i="${i}" data-f="key">${sh.map(s => `<option value="${s.key}"${a.key === s.key ? ' selected' : ''}>${esc(shName(s))}</option>`).join('')}</select></td>
+        <td><input type="number" min="1" max="8" data-i="${i}" data-f="h" value="${a.h || 1}"></td>
+        <td>${esc(autWho(a)) || '<span style="color:#b91c1c">ไม่มีแพทย์ในเวรนี้</span>'}</td>
+        <td><button class="x" data-del="${i}">×</button></td></tr>`).join('');
+    $('autSt').textContent = AUT.dirty ? '● ยังไม่บันทึก' : '';
+    $('autSt').style.color = AUT.dirty ? '#b45309' : '';
+  }
+  const autDirty = () => { AUT.dirty = true; drawAut(); };
+  $('tAut').onchange = e => { const t = e.target, i = t.dataset.i; if (i == null) return; const a = AUT.list[i], f = t.dataset.f; a[f] = f === 'key' ? t.value : f === 'd' ? Number(t.value) : Math.max(1, Math.min(8, Number(t.value) || 1)); autDirty(); };
+  $('tAut').onclick = e => { const i = e.target.dataset.del; if (i == null) return; AUT.list.splice(+i, 1); autDirty(); };
+  $('addAut').onclick = () => { const sh = erShifts(); if (!sh.length) return toast('ไม่มีเวร ER ในตั้งค่า'); AUT.list.push({ d: 1, key: (sh.find(s => s.key === 'EA') || sh[0]).key, h: 1 }); autDirty(); };
+  $('btnSaveAut').onclick = () => run(async () => {
+    if (!AUT || !AUT.m) return;
+    const list = AUT.list.map(a => ({ d: Number(a.d), key: a.key, h: Number(a.h) || 1 })).sort((x, y) => x.d - y.d);
+    const r = await api('saveAutopsy', { month: AUT.k, autopsy: list });
+    AUT.list = r; AUT.dirty = false; AUT.m.autopsy = r;
+    if (S.cur && S.cur.month === AUT.k) S.cur.autopsy = JSON.parse(JSON.stringify(r));
+    drawAut(); toast('บันทึกรายการชันสูตร ' + label(AUT.k) + ' แล้ว');
+  });
   $('btnSumCsv').onclick = () => {
     if (!lastSum) return;
     const { shifts, names, rows } = lastSum;
@@ -756,12 +778,13 @@
     const m = (S.cur && S.cur.month === k) ? S.cur : await api('getMonth', { month: k });
     if (!m) throw new Error('ยังไม่มีตารางเวรเดือน ' + label(k));
     const firstNight = (S.cur && S.cur.month === k) ? S.prevNight : await prevMonthNight(k);
-    const { wb, data } = PayExport.buildErPayWorkbook(window.ExcelJS, { settings: S.settings, month: m, firstNight });
+    const mm_ = Object.assign({}, m, { autopsy: (AUT && AUT.k === k) ? AUT.list : (m.autopsy || []) });
+    const { wb, data } = PayExport.buildErPayWorkbook(window.ExcelJS, { settings: S.settings, month: mm_, firstNight });
     const buf = await wb.xlsx.writeBuffer();
     const [y, mm] = k.split('-');
     download(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `หลักฐานการจ่ายค่าตอบแทน_ER_${TH_M[mm - 1]}_${y}.xlsx`);
     const miss = data.people.filter(p => p.full === p.nick).map(p => p.nick);
-    toast(`ดาวน์โหลดแล้ว รวม ${fmt(data.total)} บาท` + (miss.length ? ` · ยังไม่มีชื่อ-สกุลของ ${miss.join(', ')} (ตั้งค่า → แบบฟอร์มการเงิน)` : '') + (S.dirty ? ' · ตารางยังไม่บันทึก' : ''), miss.length ? 7000 : 3500);
+    toast(`ดาวน์โหลดแล้ว รวม ${fmt(data.total)} บาท` + (miss.length ? ` · ยังไม่มีชื่อ-สกุลของ ${miss.join(', ')} (ตั้งค่า → รายชื่อแพทย์)` : '') + (S.dirty ? ' · ตารางยังไม่บันทึก' : '') + (AUT && AUT.dirty ? ' · รายการชันสูตรยังไม่บันทึก' : ''), miss.length ? 7000 : 3500);
   });
 
   // ===================== SETTINGS =====================
