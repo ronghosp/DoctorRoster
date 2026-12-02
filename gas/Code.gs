@@ -5,7 +5,7 @@
  *
  * วิธีติดตั้ง: ดู README.md
  */
-const APP_VERSION = 'v1.1.1';
+const APP_VERSION = 'v1.1.6';
 const SESSION_HOURS = 4;
 const OTP_MINUTES = 10;
 const OTP_MAX_TRY = 5;
@@ -226,7 +226,7 @@ function saveMonth_(data, baseUpdatedAt, user) {
     if (m.row && baseUpdatedAt && m.v[3] && new Date(m.v[3]).getTime() !== Number(baseUpdatedAt)) {
       throw new Error('มีผู้อื่นแก้ไขเดือนนี้ไปก่อนแล้ว (' + m.v[2] + ') กรุณาโหลดข้อมูลใหม่');
     }
-    const clean = { month: data.month, days: data.days || {}, dayDays: data.dayDays || {}, leave: data.leave || {}, pool: data.pool || [], holidays: data.holidays || [], note: data.note || '' };
+    const clean = { month: data.month, days: data.days || {}, dayDays: data.dayDays || {}, leave: data.leave || {}, pool: data.pool || [], holidays: data.holidays || [], note: data.note || '', autopsy: data.autopsy || [] };
     const now = new Date();
     const row = ["'" + data.month, JSON.stringify(clean), user.email, now];
     if (m.row) {
