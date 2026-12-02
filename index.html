@@ -171,7 +171,7 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
   #main{margin-left:0} #burger{display:block} .page{padding:14px 10px 60px} .top{padding:12px 12px}
   .frm{grid-template-columns:1fr}
 }
-@media print{
+@media print{#autBox{display:none!important}
   #side,.top,.bar,.legend,.note-in,.noprint,.act,th:last-child:empty{display:none!important}
   #main{margin:0} .page{padding:0} .card{border:0;padding:0}
   .gridwrap{max-height:none;overflow:visible;border:0}
@@ -280,12 +280,6 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
       </div>
       <div class="gridwrap"><table class="g" id="grid"></table></div>
       <div class="note-in"><b>หมายเหตุ</b><input id="mNote" placeholder="เช่น ANC : ชนกนันท์"></div>
-      <div class="card" id="autBox" style="margin-top:12px">
-        <b>ชันสูตรพลิกศพระหว่างเวร ER</b>
-        <div class="hint">1 ชั่วโมงชันสูตร = หักออกจากเวรนั้น 1 ชั่วโมง (เช่น ER 2,200 เหลือ 7 ชม. = 1,925) — ค่าชันสูตรเบิกแยกรายการ · ใช้ในไฟล์หลักฐานการจ่าย (Excel) · เวรดึกให้ใส่วันที่ตามช่วงเช้ามืดที่อยู่เวรจริง</div>
-        <table class="e" id="tAut"></table>
-        <button class="btn ed" id="addAut" style="margin-top:8px">+ เพิ่มรายการชันสูตร</button>
-      </div>
       <div class="legend">
         <span><i style="background:var(--hol);border:1px solid #f5c2c2"></i>วันหยุด (คลิกที่วันที่เพื่อสลับวันหยุด/วันทำการ)</span>
         <span><i style="background:#fff7ed;border:1px solid #fdba74"></i>ชื่อซ้ำในช่วงเวลาเดียวกัน</span>
@@ -305,6 +299,12 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
         <button class="btn pri" id="btnPayXlsx" title="แบบฟอร์มให้การเงินพิมพ์ (เวร ER ทั้งเดือน)">⬇ หลักฐานการจ่าย ER (Excel)</button>
       </div>
       <div class="kpis" id="kpis"></div>
+      <div class="card" id="autBox" style="margin-bottom:14px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b>ชันสูตรพลิกศพระหว่างเวร ER</b><span class="sp" style="flex:1"></span><span id="autSt" class="hint"></span><button class="btn pri" id="btnSaveAut">บันทึกรายการชันสูตร</button></div>
+        <div class="hint">งานการเงินบันทึก · 1 ชั่วโมงชันสูตร = หักออกจากเวรนั้น 1 ชั่วโมง (เช่น ER 2,200 เหลือ 7 ชม. = 1,925) — ค่าชันสูตรเบิกแยกรายการ · ใช้ในไฟล์หลักฐานการจ่าย (Excel) · เวรดึกให้ใส่วันที่ตามช่วงเช้ามืดที่อยู่เวรจริง</div>
+        <table class="e" id="tAut"></table>
+        <button class="btn" id="addAut" style="margin-top:8px">+ เพิ่มรายการชันสูตร</button>
+      </div>
       <div class="card" style="overflow:auto"><h3 style="margin:0 0 10px" id="sTitle"></h3><table class="s" id="sum"></table></div>
     </div>
 
@@ -359,7 +359,7 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
     <!-- users -->
     <div class="page hidden" id="p-users">
       <div class="card">
-        <div class="hint"><b>admin</b> = ทุกอย่าง · <b>editor</b> = จัด/แก้ตารางเวร · <b>viewer</b> = ดูและดาวน์โหลดเท่านั้น</div>
+        <div class="hint"><b>admin</b> = ทุกอย่าง · <b>editor</b> = จัด/แก้ตารางเวร · <b>viewer</b> = ดูและดาวน์โหลด + บันทึกชันสูตร (การเงิน)</div>
         <div style="overflow:auto"><table class="e" id="tUsr"></table></div>
         <button class="btn" id="addUsr" style="margin-top:10px">+ เพิ่มผู้ใช้</button>
       </div>
@@ -391,7 +391,7 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
 <script src="wordExport.js?v=20261127h"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-<script src="payExport.js?v=20261202d"></script>
-<script src="app.js?v=20261202c"></script>
+<script src="payExport.js?v=20261202e"></script>
+<script src="app.js?v=20261202e"></script>
 </body>
 </html>

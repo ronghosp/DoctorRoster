@@ -5,7 +5,7 @@
  *
  * วิธีติดตั้ง: ดู README.md
  */
-const APP_VERSION = 'v1.1.6';
+const APP_VERSION = 'v1.1.7';
 const SESSION_HOURS = 4;
 const OTP_MINUTES = 10;
 const OTP_MAX_TRY = 5;
@@ -74,6 +74,7 @@ function doPost(e) {
       init: () => ({ settings: getSettings_(), months: listMonths_(), user }),
       getMonth: () => getMonth_(req.month),
       saveMonth: () => { need_(user, ['admin', 'editor']); return saveMonth_(req.data, req.baseUpdatedAt, user); },
+      saveAutopsy: () => saveAutopsy_(req.month, req.autopsy, user), // ทุกบทบาท (การเงิน = viewer)
       deleteMonth: () => { need_(user, ['admin']); return deleteMonth_(req.month, user); },
       saveSettings: () => { need_(user, ['admin']); setSetting_('settings', req.settings); log_(user.email, 'saveSettings', ''); return getSettings_(); },
       listUsers: () => { need_(user, ['admin']); return listUsers_(); },
@@ -226,7 +227,8 @@ function saveMonth_(data, baseUpdatedAt, user) {
     if (m.row && baseUpdatedAt && m.v[3] && new Date(m.v[3]).getTime() !== Number(baseUpdatedAt)) {
       throw new Error('มีผู้อื่นแก้ไขเดือนนี้ไปก่อนแล้ว (' + m.v[2] + ') กรุณาโหลดข้อมูลใหม่');
     }
-    const clean = { month: data.month, days: data.days || {}, dayDays: data.dayDays || {}, leave: data.leave || {}, pool: data.pool || [], holidays: data.holidays || [], note: data.note || '', autopsy: data.autopsy || [] };
+    const clean = { month: data.month, days: data.days || {}, dayDays: data.dayDays || {}, leave: data.leave || {}, pool: data.pool || [], holidays: data.holidays || [], note: data.note || '', autopsy: [] };
+    if (m.row) { try { clean.autopsy = JSON.parse(m.v[1]).autopsy || []; } catch (e) { } } // ชันสูตรบันทึกแยก (saveAutopsy) ไม่ให้ตารางเวรทับ
     const now = new Date();
     const row = ["'" + data.month, JSON.stringify(clean), user.email, now];
     if (m.row) {
@@ -236,6 +238,22 @@ function saveMonth_(data, baseUpdatedAt, user) {
     log_(user.email, 'saveMonth', data.month);
     clean.updatedBy = user.email; clean.updatedAt = now.getTime();
     return clean;
+  } finally { lock.releaseLock(); }
+}
+
+// การเงินบันทึกรายการชันสูตร: แก้เฉพาะ autopsy ไม่เปลี่ยน updatedAt (ไม่ชนกับคนจัดตาราง)
+function saveAutopsy_(month, list, user) {
+  month = String(month || '');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const m = monthRow_(month);
+    if (!m.row) throw new Error('ยังไม่มีตารางเวรเดือนนี้');
+    const d = JSON.parse(m.v[1]);
+    d.autopsy = (Array.isArray(list) ? list : []).map(a => ({ d: Number(a.d), key: String(a.key || ''), h: Math.max(1, Math.min(8, Number(a.h) || 1)) }))
+      .filter(a => a.d >= 1 && a.d <= 31 && a.key);
+    m.s.getRange(m.row, 2).setValue(JSON.stringify(d));
+    log_(user.email, 'saveAutopsy', month + ' (' + d.autopsy.length + ')');
+    return d.autopsy;
   } finally { lock.releaseLock(); }
 }
 
