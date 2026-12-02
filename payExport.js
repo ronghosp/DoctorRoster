@@ -67,10 +67,9 @@
       const n = isNight(s) ? (d === 1 ? first[s.key] : (days[d - 1] || {})[s.key]) : (days[d] || {})[s.key];
       add(n, Number(s.rate || 0), d, aut[d + '|' + s.key]);
     });
-    // รายชื่อ: แพทย์ประจำเดือน + ผู้มีเวร ER · เรียงตามลำดับในตั้งค่า → รายชื่อแพทย์
+    // รายชื่อ: เฉพาะแพทย์ที่มีเวร ER ในเดือนนั้น · เรียงตามลำดับในตั้งค่า → รายชื่อแพทย์
     const info = normInfo(st);
-    const names = new Set((m.pool || []).filter(p => p.on !== false && p.name).map(p => p.name));
-    Object.keys(cnt).forEach(n => names.add(n));
+    const names = new Set(Object.keys(cnt));
     const order = st.doctors || [], sorted = [...names].sort((a, b) => (order.indexOf(a) + 1 || 999) - (order.indexOf(b) + 1 || 999));
     const people = sorted.map(nick => {
       const inf = info[nick] || {};
