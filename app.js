@@ -307,11 +307,11 @@
     if (linked.length) { renderGrid(); drawFirstNight(); }
     markDirty(); checkConflicts();
   });
-  // รูปแบบเวร: วันธรรมดา 1 คน = ER บ่าย→ดึก · วันหยุด 2 คน = ER เช้า+บ่าย และ วอร์ด เช้า+บ่าย แล้วต่อ ER ดึก
+  // รูปแบบเวร: วันธรรมดา 1 คน = ER บ่าย→ดึก · วันหยุด = ER เช้า→บ่าย (เลือกเช้าแล้วบ่ายตาม แก้บ่ายแยกได้) และ วอร์ด เช้า+บ่าย แล้วต่อ ER ดึก
   function nightLinks(d, k) {
     const hol = S.cur.holidays.map(Number).includes(Number(d));
     if (!hol) return k === 'EA' ? ['EN'] : [];
-    return { EM: ['EA'], EA: ['EM'], WM: ['WA', 'EN'], WA: ['WM', 'EN'] }[k] || [];
+    return { EM: ['EA'], WM: ['WA', 'EN'], WA: ['WM', 'EN'] }[k] || []; // ER: เช้า→บ่าย (เวรคู่) แต่แก้บ่ายแยกได้
   }
   function linkNight(d, k, val, old) {
     const day = S.cur.days[d], done = [];
@@ -549,6 +549,7 @@
   // ===================== DAY GRID (เวรในเวลา A–S) =====================
   const activeRooms = () => (S.settings.rooms || []).filter(r => r.active !== false);
   const workDays = () => { const a = [], hol = new Set(S.cur.holidays.map(Number)); for (let d = 1; d <= nDays(S.cur.month); d++) if (!hol.has(d)) a.push(d); return a; };
+  const weekFirst = d => workDays().find(x => weekNo(x) === weekNo(d));
   const weekNo = d => { let w = 1; for (let i = 2; i <= d; i++) if (wday(S.cur.month, i) === 1) w++; return w; };
   let dayView = 'all';
   document.querySelector('#p-day .tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; document.querySelectorAll('#p-day .tabs button').forEach(x => x.classList.toggle('on', x === b)); dayView = b.dataset.v; drawDay(); };
@@ -571,7 +572,8 @@
       }
       const o = S.cur.dayDays[d] || {};
       const lv = Object.keys(S.cur.leave).filter(n => onLeave(n, d));
-      h += `<tr data-d="${d}" class="${ws}"><td class="sd" ${ed ? 'title="คัดลอกแถว"' : ''}>${d}<small>${TH_D[w]}</small></td>`;
+      const wf = ed && weekFirst(d) === d && workDays().some(x => x > d && weekNo(x) === weekNo(d));
+      h += `<tr data-d="${d}" class="${ws}${wf ? ' wk-first' : ''}"><td class="sd" ${ed ? 'title="คัดลอกแถว"' : ''}>${d}<small>${TH_D[w]}</small>${wf ? `<button class="btn sm wkcp" data-wk="${d}" title="คัดลอกวันนี้ไปทุกวันทำการที่เหลือในสัปดาห์ (ข้ามคนที่ลา) แล้วแก้รายเวรได้">⇣ ทั้งสัปดาห์</button>` : ''}</td>`;
       rooms.forEach(r => ['M', 'A'].forEach(hf => {
         const key = r.k + '_' + hf, v = o[key] || '', list = v && !N.includes(v) ? N.concat([v]) : N;
         h += `<td class="${hf === 'A' ? 'half2' : ''}"><select data-k="${key}" ${ed ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}${onLeave(n, d) ? ' (ลา)' : ''}</option>`).join('')}</select></td>`;
@@ -596,16 +598,39 @@
   $('dgrid').addEventListener('change', e => {
     const s = e.target.closest('select'); if (!s) return; const d = s.closest('tr').dataset.d;
     S.cur.dayDays[d] = S.cur.dayDays[d] || {};
-    if (s.value) { S.cur.dayDays[d][s.dataset.k] = s.value; if (onLeave(s.value, d)) toast(`⚠ ${s.value} ลาวันที่ ${d}`); } else delete S.cur.dayDays[d][s.dataset.k];
+    const k = s.dataset.k, old = S.cur.dayDays[d][k] || '';
+    if (s.value) { S.cur.dayDays[d][k] = s.value; if (onLeave(s.value, d)) toast(`⚠ ${s.value} ลาวันที่ ${d}`); } else delete S.cur.dayDays[d][k];
+    // แก้ช่องในวันแรกของสัปดาห์ → วันอื่นในสัปดาห์ที่ว่าง/เป็นคนเดิม ตามไปด้วย (ข้ามวันที่คนนั้นลา) · แก้วันอื่น = แก้เฉพาะเวรนั้น
+    if (weekFirst(+d) === +d) {
+      let c = 0; const sk = [];
+      workDays().filter(x => x > +d && weekNo(x) === weekNo(+d)).forEach(x => {
+        const o = S.cur.dayDays[x] = S.cur.dayDays[x] || {}, cur = o[k] || '';
+        if (cur && cur !== old) return;
+        if (s.value && onLeave(s.value, x)) { if (cur) delete o[k]; sk.push(x); return; }
+        if (s.value) o[k] = s.value; else delete o[k]; c++;
+      });
+      if (c || sk.length) { drawDay(); if (sk.length) toast(`${s.value} ลาวันที่ ${sk.join(', ')} — เว้นว่างไว้`, 4000); }
+    }
     markDirty(); checkDay();
   });
   $('dgrid').addEventListener('click', e => {
     if (!can('admin', 'editor')) return;
     const th = e.target.closest('th.room'); if (th) return fillRoom(th.dataset.room);
     const tr = e.target.closest('tr[data-d]'); if (!tr) return;
+    const wk = e.target.closest('[data-wk]'); if (wk) return copyWeek(+wk.dataset.wk);
     if (e.target.closest('td.leave')) return leaveDayModal(+tr.dataset.d);
     const b = e.target.closest('[data-menu]') || e.target.closest('td.sd'); if (b) rowMenu(+tr.dataset.d, b);
   });
+  // ปุ่มวันแรกของสัปดาห์: คัดลอกทั้งแถวไปวันทำการที่เหลือในสัปดาห์ (ทับ) ข้ามคนที่ลา
+  function copyWeek(d) {
+    const tg = workDays().filter(x => x > d && weekNo(x) === weekNo(d)), src = S.cur.dayDays[d] || {};
+    if (!tg.length) return;
+    if (tg.some(x => Object.keys(S.cur.dayDays[x] || {}).length) && !confirm(`คัดลอกวันที่ ${d} ไปวันที่ ${tg.join(', ')} (ทับของเดิม)?`)) return;
+    const sk = [];
+    tg.forEach(x => { const o = {}; Object.entries(src).forEach(([k, n]) => { if (onLeave(n, x)) sk.push(`${n} ${x}`); else o[k] = n; }); S.cur.dayDays[x] = o; });
+    markDirty(); drawDay();
+    toast(`คัดลอกไปวันที่ ${tg.join(', ')}` + (sk.length ? ` · เว้นว่างวันลา: ${[...new Set(sk)].join(', ')}` : ''), sk.length ? 6000 : 3000);
+  }
   function rowMenu(d, anchor) {
     document.querySelectorAll('.menu').forEach(m => m.remove());
     const m = document.createElement('div'); m.className = 'menu'; const r = anchor.getBoundingClientRect();
