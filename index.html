@@ -119,6 +119,7 @@ table.dg tr.hol td{background:#f1f5f9;color:var(--mut);font-size:13px;height:26p
 table.dg tr.hol td.sd{color:var(--red);background:#f1f5f9}
 table.dg td.leave{min-width:110px;text-align:left;cursor:pointer;font-size:13px}
 table.dg td.act{white-space:nowrap}
+table.dg td.sd .wkcp{display:block;margin:4px auto 0;padding:2px 6px;font-size:11px;white-space:nowrap}
 .dtabs{display:flex;gap:6px;flex-wrap:wrap}
 .dtabs button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 13px;cursor:pointer}
 .dtabs button.on{background:var(--blue2);color:#fff;border-color:var(--blue2)}
@@ -172,7 +173,7 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
   .frm{grid-template-columns:1fr}
 }
 @media print{#autBox{display:none!important}
-  #side,.top,.bar,.legend,.note-in,.noprint,.act,th:last-child:empty{display:none!important}
+  #side,.top,.bar,.legend,.note-in,.noprint,.act,.wkcp,th:last-child:empty{display:none!important}
   #main{margin:0} .page{padding:0} .card{border:0;padding:0}
   .gridwrap{max-height:none;overflow:visible;border:0}
   body{background:#fff}
@@ -267,7 +268,7 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
       <div class="bar">
         <span class="sp"></span>
         <button class="btn ed" id="btnImport">นำเข้า CSV จาก Excel</button>
-        <button class="btn ghost ed" id="btnAutoNight" title="วันธรรมดา: ER บ่าย → ER ดึก · วันหยุด: ER เช้า ↔ บ่าย, วอร์ด เช้า ↔ บ่าย → ER ดึก">เติมเวรต่อเนื่อง</button>
+        <button class="btn ghost ed" id="btnAutoNight" title="วันธรรมดา: ER บ่าย → ER ดึก · วันหยุด: ER เช้า → บ่าย (แก้บ่ายแยกได้), วอร์ด เช้า ↔ บ่าย → ER ดึก">เติมเวรต่อเนื่อง</button>
         <button class="btn ed" id="btnHolAuto" title="ตั้งวันหยุดใหม่จากเสาร์-อาทิตย์และรายการวันหยุด">รีเซ็ตวันหยุด</button>
         <button class="btn dan ed" id="btnClear">ล้างตาราง</button>
         <button class="btn" id="btnWord">⬇ Word</button>
@@ -284,7 +285,7 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
         <span><i style="background:var(--hol);border:1px solid #f5c2c2"></i>วันหยุด (คลิกที่วันที่เพื่อสลับวันหยุด/วันทำการ)</span>
         <span><i style="background:#fff7ed;border:1px solid #fdba74"></i>ชื่อซ้ำในช่วงเวลาเดียวกัน</span>
         <span><i style="background:#fee2e2;border:1px solid #fca5a5"></i>จัดเวรตรงวันลา</span>
-        <span>เลือกชื่อแล้วระบบเติมเวรต่อเนื่องให้: <b>วันธรรมดา</b> ER บ่าย → ER ดึก · <b>วันหยุด</b> ER เช้า ↔ บ่าย, วอร์ด เช้า ↔ บ่าย → ER ดึก (แก้ทับได้)</span>
+        <span>เลือกชื่อแล้วระบบเติมเวรต่อเนื่องให้: <b>วันธรรมดา</b> ER บ่าย → ER ดึก · <b>วันหยุด</b> ER เช้า → บ่าย (เวรคู่ — แก้บ่ายแยกได้), วอร์ด เช้า ↔ บ่าย → ER ดึก (แก้ทับได้)</span>
       </div>
     </div>
 
@@ -392,6 +393,6 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
 <script src="wordExport.js?v=20261127h"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <script src="payExport.js?v=20261202e"></script>
-<script src="app.js?v=20261202e"></script>
+<script src="app.js?v=20261203a"></script>
 </body>
 </html>
