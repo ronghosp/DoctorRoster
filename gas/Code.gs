@@ -5,14 +5,14 @@
  *
  * วิธีติดตั้ง: ดู README.md
  */
-const APP_VERSION = 'v1.1.7';
+const APP_VERSION = 'v1.1.8';
 const SESSION_HOURS = 4;
 const OTP_MINUTES = 10;
 const OTP_MAX_TRY = 5;
 const MAIL_SENDER_NAME = 'ตารางเวรแพทย์ รพ.ร้องกวาง';
 
 // ===== ตั้งค่าครั้งแรก: แก้อีเมลผู้ดูแลระบบ แล้วกด Run ฟังก์ชัน setup() 1 ครั้ง =====
-const FIRST_ADMIN_EMAIL = 'pitch.travel@gmail.com';
+const FIRST_ADMIN_EMAIL = 'ใส่อีเมลผู้ดูแล@gmail.com';
 const FIRST_ADMIN_NAME = 'ผู้ดูแลระบบ';
 
 const SH = { USERS: 'Users', SETTINGS: 'Settings', MONTHS: 'Months', LOG: 'Log' };
@@ -20,7 +20,7 @@ const SH = { USERS: 'Users', SETTINGS: 'Settings', MONTHS: 'Months', LOG: 'Log' 
 const DEFAULT_SETTINGS = {
   hospital: 'โรงพยาบาลร้องกวาง',
   title: 'ตารางเวรแพทย์นอกเวลาราชการ',
-  doctors: ['พสิษฐ์', 'ตรีรัตน์', 'ภาณุวัฒน์', 'ชนาพร', 'นภัสสร', 'อาทิตย์', 'พิม', 'ชนกนันท์', 'วิทวัส', 'อาทิตยา', 'อธิศีล', 'ไผ่ตรง'],
+  doctors: ['แพทย์ A', 'แพทย์ B', 'แพทย์ C', 'แพทย์ D', 'แพทย์ E', 'แพทย์ F', 'แพทย์ G', 'แพทย์ H', 'แพทย์ I', 'แพทย์ J', 'แพทย์ K', 'แพทย์ L'],
   shifts: [
     { key: 'WM', group: 'แพทย์วอร์ด', sub: 'IPD/LR', label: 'เช้า', time: '8.30-16.30', rate: 1200, csvCol: 'T', active: true },
     { key: 'WA', group: 'แพทย์วอร์ด', sub: 'IPD/LR', label: 'บ่าย', time: '16.30-00.30', rate: 1200, csvCol: 'U', active: true },
