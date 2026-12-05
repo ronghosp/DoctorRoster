@@ -5,7 +5,7 @@
  *
  * วิธีติดตั้ง: ดู README.md
  */
-const APP_VERSION = 'v1.1.7';
+const APP_VERSION = 'v1.1.8';
 const SESSION_HOURS = 4;
 const OTP_MINUTES = 10;
 const OTP_MAX_TRY = 5;
