@@ -54,6 +54,7 @@
       case 'listUsers': return db.users;
       case 'saveUsers': db.users = p.users; demoSave(db); return db.users;
       case 'logout': return true;
+      case 'logExport': return true;
     }
     return null;
   }
@@ -784,8 +785,10 @@
     if (S.cur && S.cur.month === AUT.k) S.cur.autopsy = JSON.parse(JSON.stringify(r));
     drawAut(); toast('บันทึกรายการชันสูตร ' + label(AUT.k) + ' แล้ว');
   });
-  $('btnSumCsv').onclick = () => {
+  $('btnSumCsv').onclick = () => run(async () => {
     if (!lastSum) return;
+    // บันทึกผู้ export ก่อนดาวน์โหลด ถ้าบันทึกไม่ได้จะไม่ดาวน์โหลด
+    await api('logExport', { what: 'สรุปค่าตอบแทนเวร ' + label(lastSum.k) });
     const { shifts, names, rows } = lastSum;
     const head = ['แพทย์'].concat(shifts.map(s => `${s.group} ${s.sub} ${s.label} (${s.rate})`.replace(/\s+/g, ' ').trim()), ['รวมเวร', 'รวมเงิน']);
     const lines = [head].concat(names.map(n => {
@@ -794,7 +797,7 @@
     }));
     const csv = '﻿' + lines.map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\r\n');
     download(new Blob([csv], { type: 'text/csv' }), `สรุปค่าตอบแทนเวร_${label(lastSum.k)}.csv`);
-  };
+  });
 
   // ===================== หลักฐานการจ่าย (Excel) =====================
   $('btnPayXlsx').onclick = () => run(async () => {

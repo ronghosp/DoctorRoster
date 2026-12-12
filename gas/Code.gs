@@ -5,7 +5,7 @@
  *
  * วิธีติดตั้ง: ดู README.md
  */
-const APP_VERSION = 'v1.1.8';
+const APP_VERSION = 'v1.2.0';
 const SESSION_HOURS = 4;
 const OTP_MINUTES = 10;
 const OTP_MAX_TRY = 5;
@@ -78,7 +78,9 @@ function doPost(e) {
       deleteMonth: () => { need_(user, ['admin']); return deleteMonth_(req.month, user); },
       saveSettings: () => { need_(user, ['admin']); setSetting_('settings', req.settings); log_(user.email, 'saveSettings', ''); return getSettings_(); },
       listUsers: () => { need_(user, ['admin']); return listUsers_(); },
-      saveUsers: () => { need_(user, ['admin']); return saveUsers_(req.users, user); }
+      saveUsers: () => { need_(user, ['admin']); return saveUsers_(req.users, user); },
+      // บันทึกว่าใคร export ไฟล์ (ดูได้ที่ชีต Log)
+      logExport: () => { log_(user.email, 'exportCsv', String(req.what || '').slice(0, 200)); return true; }
     };
     if (!priv[req.action]) throw new Error('ไม่รู้จักคำสั่ง ' + req.action);
     return json_({ ok: true, data: priv[req.action]() });
