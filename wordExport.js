@@ -154,7 +154,7 @@
         children: [
           txt('ตารางปฏิบัติงานแพทย์ในเวลาราชการ ' + st.hospital + '  ประจำเดือน ' + TH_MONTHS[mm - 1] + ' ' + by, { size: 15, bold: true, after: 80 }),
           table,
-          txt(m.note ? 'หมายเหตุ  ' + m.note : '', { align: D.AlignmentType.LEFT, size: 11 })
+          txt(m.note ? 'แพทย์ ANC  ' + m.note : '', { align: D.AlignmentType.LEFT, size: 11 })
         ]
       }]
     });

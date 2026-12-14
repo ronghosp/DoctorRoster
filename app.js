@@ -727,7 +727,7 @@
     h += '</tbody></table>';
     const hosp = (S.settings && S.settings.hospital) || '';
     $('printAll').innerHTML = `<h3>ตารางเวรแพทย์ในเวลาและนอกเวลาราชการ ${esc(hosp)}</h3><div class="sub">เดือน ${esc(label(k))}</div>` + h +
-      (S.cur.note ? `<div class="sub" style="text-align:left;margin-top:4px">หมายเหตุ: ${esc(S.cur.note)}</div>` : '');
+      (S.cur.note ? `<div class="sub" style="text-align:left;margin-top:4px">แพทย์ ANC: ${esc(S.cur.note)}</div>` : '');
     document.body.classList.add('printall');
     const done = () => { document.body.classList.remove('printall'); $('printAll').innerHTML = ''; window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
