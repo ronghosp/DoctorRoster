@@ -697,6 +697,43 @@
     markDirty(); drawDay(); toast('เติม ' + c + ' ช่องที่ว่าง');
   };
   $('btnDayClear').onclick = () => { if (!confirm('ล้างตารางเวรในเวลาทั้งเดือน ' + label(S.cur.month) + '? (ยังไม่บันทึกจนกว่าจะกดบันทึก)')) return; S.cur.dayDays = {}; markDirty(); drawDay(); };
+
+  // ===== พิมพ์ PDF รวม: เวรในเวลา (A–S) + นอกเวลา (T–Z) ตารางเดียว · ผู้ลาอยู่คอลัมน์สุดท้าย =====
+  function printAll() {
+    if (!S.cur) return;
+    const k = S.cur.month, N = nDays(k), rooms = activeRooms(), shifts = activeShifts(), hol = new Set(S.cur.holidays.map(Number));
+    const nIn = rooms.length * 2, nOut = shifts.length;
+    const rest = (87 / (nIn + nOut)).toFixed(2);
+    let h = '<table class="pa"><colgroup><col style="width:4%">' + Array(nIn + nOut).fill(`<col style="width:${rest}%">`).join('') + '<col style="width:9%"></colgroup><thead>';
+    h += `<tr><th rowspan="4">วันที่</th><th colspan="${nIn}">เวรในเวลาราชการ</th><th colspan="${nOut}" class="sep">เวรนอกเวลาราชการ</th><th rowspan="4" class="sep">ผู้ลา</th></tr>`;
+    // แถว 2: ชื่อห้อง / กลุ่มเวรนอกเวลา
+    h += '<tr>' + rooms.map(r => `<th colspan="2">${esc(r.name)}${r.room ? '<br>' + esc(r.room) : ''}</th>`).join('');
+    const runs = groupRuns(shifts, s => s.group);
+    h += runs.map((g, i) => { const sub = g.items.some(s => s.sub); return `<th colspan="${g.items.length}" ${sub ? '' : 'rowspan="2"'} class="${i === 0 ? 'sep' : ''}">${esc(g.key)}</th>`; }).join('') + '</tr>';
+    // แถว 3: หน้าที่ห้อง / sub (เช่น IPD/LR, ER)
+    h += '<tr>' + rooms.map(r => `<th colspan="2">${esc(r.duty || '')}</th>`).join('');
+    runs.forEach(g => { if (g.items.some(s => s.sub)) groupRuns(g.items, s => s.sub).forEach(sg => h += `<th colspan="${sg.items.length}">${esc(sg.key)}</th>`); });
+    h += '</tr>';
+    // แถว 4: เช้า/บ่าย + เวลา
+    h += '<tr>' + rooms.map(() => '<th>เช้า</th><th>บ่าย</th>').join('') + shifts.map((s, i) => `<th class="${i === 0 ? 'sep' : ''}">${esc(s.label || '')}<br>${esc(s.time)}</th>`).join('') + '</tr></thead><tbody>';
+    for (let d = 1; d <= N; d++) {
+      const dd = S.cur.dayDays[d] || {}, day = S.cur.days[d] || {};
+      const lv = Object.keys(S.cur.leave || {}).filter(n => onLeave(n, d));
+      h += `<tr class="${hol.has(d) ? 'hol' : ''}"><td class="d">${d}<small>${TH_D[wday(k, d)]}</small></td>`;
+      rooms.forEach(r => ['M', 'A'].forEach(hf => h += `<td>${esc(dd[r.k + '_' + hf] || '')}</td>`));
+      shifts.forEach((s, i) => h += `<td class="${i === 0 ? 'sep' : ''}">${esc(day[s.key] || '')}</td>`);
+      h += `<td class="lv sep">${lv.map(esc).join(', ')}</td></tr>`;
+    }
+    h += '</tbody></table>';
+    const hosp = (S.settings && S.settings.hospital) || '';
+    $('printAll').innerHTML = `<h3>ตารางเวรแพทย์ในเวลาและนอกเวลาราชการ ${esc(hosp)}</h3><div class="sub">เดือน ${esc(label(k))}</div>` + h +
+      (S.cur.note ? `<div class="sub" style="text-align:left;margin-top:4px">หมายเหตุ: ${esc(S.cur.note)}</div>` : '');
+    document.body.classList.add('printall');
+    const done = () => { document.body.classList.remove('printall'); $('printAll').innerHTML = ''; window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => print(), 50);
+  }
+  $('btnPrintAll').onclick = printAll; $('btnPrintAll2').onclick = printAll;
   $('btnDayWord').onclick = () => run(async () => {
     if (!window.docx) throw new Error('โหลดไลบรารี Word ไม่สำเร็จ ตรวจสอบอินเทอร์เน็ต');
     const doc = WordExport.buildDayDoc(window.docx, { settings: S.settings, month: S.cur });

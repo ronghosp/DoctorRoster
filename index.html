@@ -172,6 +172,23 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
   #main{margin-left:0} #burger{display:block} .page{padding:14px 10px 60px} .top{padding:12px 12px}
   .frm{grid-template-columns:1fr}
 }
+/* พิมพ์รวม A–Z */
+#printAll{display:none}
+#printAll h3{margin:0 0 2px;text-align:center;font-size:14pt}
+#printAll .sub{text-align:center;font-size:10pt;margin-bottom:6px}
+table.pa{border-collapse:collapse;width:100%;font-size:7pt;table-layout:fixed}
+table.pa th,table.pa td{border:1px solid #475569;padding:1px 2px;text-align:center;line-height:1.15}
+table.pa th{background:#e8eefc;font-weight:600;font-size:6.5pt}
+table.pa td.lv{text-align:left;font-size:7pt}
+table.pa tr.hol td{background:#fdecec}
+table.pa tr.hol td.d{color:#c00000}
+table.pa td.d small{font-weight:400;font-size:6.5pt;margin-left:2px}
+table.pa .sep{border-left:2px solid #0f172a}
+@media print{body.printall #app,body.printall #login{display:none!important}
+  body.printall #printAll{display:block}
+  body.printall{background:#fff}
+  @page{size:A4 landscape;margin:8mm}
+  table.pa tr{page-break-inside:avoid}}
 @media print{#autBox{display:none!important}
   #side,.top,.bar,.legend,.note-in,.noprint,.act,.wkcp,th:last-child:empty{display:none!important}
   #main{margin:0} .page{padding:0} .card{border:0;padding:0}
@@ -253,6 +270,7 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
         <button class="btn ghost ed" id="btnPattern">ใช้รูปแบบสัปดาห์แรกทั้งเดือน</button>
         <button class="btn dan ed" id="btnDayClear">ล้างตาราง</button>
         <button class="btn" id="btnDayWord">⬇ Word</button>
+        <button class="btn pri" id="btnPrintAll" title="พิมพ์เวรในเวลา (A–S) + นอกเวลา (T–Z) ในตารางเดียว ผู้ลาอยู่คอลัมน์สุดท้าย">🖨 PDF รวม A–Z</button>
         <button class="btn" onclick="print()">พิมพ์</button>
       </div>
       <div class="gridwrap"><table class="dg" id="dgrid"></table></div>
@@ -272,6 +290,7 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
         <button class="btn ed" id="btnHolAuto" title="ตั้งวันหยุดใหม่จากเสาร์-อาทิตย์และรายการวันหยุด">รีเซ็ตวันหยุด</button>
         <button class="btn dan ed" id="btnClear">ล้างตาราง</button>
         <button class="btn" id="btnWord">⬇ Word</button>
+        <button class="btn pri" id="btnPrintAll2" title="พิมพ์เวรในเวลา (A–S) + นอกเวลา (T–Z) ในตารางเดียว ผู้ลาอยู่คอลัมน์สุดท้าย">🖨 PDF รวม A–Z</button>
         <button class="btn" onclick="print()">พิมพ์</button>
         <input type="file" id="fileCsv" accept=".csv,text/csv" class="hidden">
       </div>
@@ -394,5 +413,6 @@ table.e .x{background:none;border:0;color:#b91c1c;cursor:pointer;font-size:18px}
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <script src="payExport.js?v=20261202e"></script>
 <script src="app.js?v=20261203a"></script>
+<div id="printAll"></div>
 </body>
 </html>
