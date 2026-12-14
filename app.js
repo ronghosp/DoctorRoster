@@ -281,7 +281,7 @@
     const k = S.cur.month, shifts = activeShifts(), hol = new Set(S.cur.holidays.map(Number));
     const editable = can('admin', 'editor');
     const docs = poolNames();
-    let h = headHtml(shifts, '<th rowspan="4">วันที่</th>') + '<tbody>';
+    let h = headHtml(shifts, '<th rowspan="4">วันที่</th>').replace('</tr><tr>', '<th rowspan="4" class="noprint">ผู้ลา</th></tr><tr>') + '<tbody>';
     for (let d = 1; d <= nDays(k); d++) {
       const day = S.cur.days[d] || {};
       h += `<tr class="${hol.has(d) ? 'hol' : ''}" data-d="${d}"><td class="d" title="คลิกเพื่อสลับวันหยุด">${d}<small>${TH_D[wday(k, d)]}</small></td>`;
@@ -290,7 +290,8 @@
         const list = v && !docs.includes(v) ? docs.concat([v]) : docs;
         h += `<td><select data-k="${s.key}" ${editable ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}${onLeave(n, d) ? ' (ลา)' : ''}</option>`).join('')}</select></td>`;
       });
-      h += '</tr>';
+      const lvs = Object.keys(S.cur.leave || {}).filter(n => onLeave(n, d));
+      h += `<td class="leave noprint" ${editable ? 'title="คลิกเพื่อแก้ผู้ลา (รวมวันหยุด)"' : ''}>${lvs.map(n => `<span class="chip">${esc(n)}</span>`).join('') || (editable ? '<span class="hint">+</span>' : '')}</td></tr>`;
     }
     $('grid').innerHTML = h + '</tbody>';
     $('mNote').value = S.cur.note || ''; $('mNote').disabled = !editable;
@@ -332,7 +333,9 @@
     renderGrid(); markDirty(); toast(c ? `เติมให้ ${c} ช่อง` : 'ไม่มีช่องว่างที่ต้องเติม');
   };
   $('grid').addEventListener('click', e => {
-    const td = e.target.closest('td.d'); if (!td || !can('admin', 'editor')) return;
+    if (!can('admin', 'editor')) return;
+    const lc = e.target.closest('td.leave'); if (lc) return leaveDayModal(Number(lc.parentElement.dataset.d));
+    const td = e.target.closest('td.d'); if (!td) return;
     const d = Number(td.parentElement.dataset.d);
     const set = new Set(S.cur.holidays.map(Number));
     set.has(d) ? set.delete(d) : set.add(d);
@@ -569,7 +572,8 @@
       const w = wday(k, d), ws = (w === 1 || d === 1) ? ' wk-start' : '';
       if (hol.has(d)) {
         if (!$('showHol').checked) continue;
-        h += `<tr class="hol${ws}"><td class="sd">${d}<small>${TH_D[w]}</small></td><td colspan="${rooms.length * 2}">วันหยุด — ดูเวรที่หน้า "เวรนอกเวลา"</td><td></td>${ed ? '<td></td>' : ''}</tr>`; continue;
+        const lvh = Object.keys(S.cur.leave).filter(n => onLeave(n, d));
+        h += `<tr class="hol${ws}" data-d="${d}"><td class="sd">${d}<small>${TH_D[w]}</small></td><td colspan="${rooms.length * 2}">วันหยุด — ดูเวรที่หน้า "เวรนอกเวลา"</td><td class="leave" ${ed ? 'title="คลิกเพื่อแก้ผู้ลา"' : ''}>${lvh.map(n => `<span class="chip">${esc(n)}</span>`).join('') || (ed ? '<span class="hint">+</span>' : '')}</td>${ed ? '<td></td>' : ''}</tr>`; continue;
       }
       const o = S.cur.dayDays[d] || {};
       const lv = Object.keys(S.cur.leave).filter(n => onLeave(n, d));
@@ -618,6 +622,7 @@
     if (!can('admin', 'editor')) return;
     const th = e.target.closest('th.room'); if (th) return fillRoom(th.dataset.room);
     const tr = e.target.closest('tr[data-d]'); if (!tr) return;
+    if (tr.classList.contains('hol')) { if (e.target.closest('td.leave')) leaveDayModal(+tr.dataset.d); return; }
     const wk = e.target.closest('[data-wk]'); if (wk) return copyWeek(+wk.dataset.wk);
     if (e.target.closest('td.leave')) return leaveDayModal(+tr.dataset.d);
     const b = e.target.closest('[data-menu]') || e.target.closest('td.sd'); if (b) rowMenu(+tr.dataset.d, b);
