@@ -206,7 +206,7 @@
       return out;
     } catch (e) { return null; }
   }
-  const nightShifts = () => activeShifts().filter(s => WordExport.isNight(s) && !WordExport.WORD_SKIP.includes(s.key));
+  const nightShifts = () => activeShifts().filter(s => WordExport.isNight(s));
   function drawFirstNight() {
     const box = $('firstNight'); if (!S.cur) return;
     const ns = nightShifts(); if (!ns.length) { box.classList.add('hidden'); return; }
@@ -758,9 +758,11 @@
     const shifts = activeShifts(), rg = $('sRange').value, last = nDays(k);
     const from = rg === 'h2' ? 16 : 1, to = rg === 'h1' ? 15 : last;
     const rows = {};
+    // เวรดึก (00.30-08.30): วันที่ 1 ใช้ชื่อที่ยกมาจากเดือนก่อน · คนที่อยู่เวรดึกของวันสุดท้ายนับเป็นเดือนถัดไป
+    const carry = m ? Object.assign({}, (m.days || {})[0] || {}, (S.cur && S.cur.month === k ? S.prevNight : await prevMonthNight(k)) || {}) : {};
     if (m) for (let d = from; d <= to; d++) {
-      const day = (m.days || {})[d] || {};
-      shifts.forEach(s => { const n = day[s.key]; if (n) { rows[n] = rows[n] || {}; rows[n][s.key] = (rows[n][s.key] || 0) + 1; } });
+      const day = (m.days || {})[d] || {}, prev = d === 1 ? carry : ((m.days || {})[d - 1] || {});
+      shifts.forEach(s => { const n = WordExport.isNight(s) ? prev[s.key] : day[s.key]; if (n) { rows[n] = rows[n] || {}; rows[n][s.key] = (rows[n][s.key] || 0) + 1; } });
     }
     const order = S.settings.doctors;
     const names = Object.keys(rows).sort((a, b) => (order.indexOf(a) + 1 || 999) - (order.indexOf(b) + 1 || 999));
@@ -778,6 +780,8 @@
     $('sum').innerHTML = h;
     const rgTxt = rg === 'all' ? '' : ` (วันที่ ${from}–${to})`;
     $('sTitle').textContent = 'สรุปค่าตอบแทนเวรแพทย์นอกเวลาราชการ ' + label(k) + rgTxt;
+    const [sy, sm] = k.split('-').map(Number), spk = sm === 1 ? key(sy - 1, 12) : key(sy, sm - 1);
+    $('sNote').textContent = `เวรดึก: วันที่ 1 นับตามชื่อที่ยกมาจากเดือน ${label(spk)}${Object.keys(carry).length ? '' : ' (ยังไม่มีข้อมูล — กรอกที่หน้าเวรนอกเวลา)'} · ผู้อยู่เวรดึกของวันที่ ${last} นับเป็นค่าตอบแทนเดือนถัดไป`;
     const hol = m ? (m.holidays || []).filter(d => d >= from && d <= to).length : 0;
     $('kpis').innerHTML = [['รวมค่าตอบแทน', fmt(gAmt) + ' ฿'], ['จำนวนเวรทั้งหมด', gCnt], ['แพทย์ที่ขึ้นเวร', names.length + ' คน'], ['วันหยุดในช่วงนี้', hol + ' วัน']]
       .map(([a, b]) => `<div class="kpi"><span>${a}</span><b>${b}</b></div>`).join('');
