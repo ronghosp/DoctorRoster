@@ -190,6 +190,7 @@ table.pa .sep{border-left:2px solid #0f172a}
   body.printall{background:#fff}
   @page{size:A4 landscape;margin:8mm}
   table.pa tr{page-break-inside:avoid}}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 @media print{#autBox{display:none!important}
   #side,.top,.bar,.legend,.note-in,.noprint,.act,.wkcp,th:last-child:empty{display:none!important}
   #main{margin:0} .page{padding:0} .card{border:0;padding:0}
@@ -253,6 +254,7 @@ table.pa .sep{border-left:2px solid #0f172a}
         <div class="bar" style="margin:0">
           <div><b>แพทย์ที่ขึ้นเวรเดือน <span id="poolMonth"></span></b><div class="hint">เปิด/ปิดได้รายเดือน · แก้ชื่อได้ · กำหนดวันลา (ระบบเตือนถ้าจัดเวรตรงวันลา) · คนที่ปิดจะไม่อยู่ในตัวเลือกของเดือนนี้ · เดือนใหม่จะดึงรายชื่อจากเดือนก่อนให้อัตโนมัติ</div></div>
           <span class="sp"></span>
+          <button class="btn ghost ed" id="poolAuto" title="ใส่สีให้คนที่ยังไม่มีสี">🎨 สีอัตโนมัติ</button>
           <button class="btn ghost ed" id="poolPrev">ดึงรายชื่อจากเดือนก่อน</button>
           <button class="btn ed" id="poolAdd">+ เพิ่มแพทย์</button>
         </div>
@@ -408,12 +410,12 @@ table.pa .sep{border-left:2px solid #0f172a}
 <div id="toast"></div>
 <div id="busy" class="hidden"><div class="spin"></div></div>
 
-<script src="config.js?v=20261214d"></script>
+<script src="config.js?v=20261214e"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
 <script src="wordExport.js?v=20261214b"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <script src="payExport.js?v=20261202e"></script>
-<script src="app.js?v=20261214d"></script>
+<script src="app.js?v=20261214e"></script>
 <div id="printAll"></div>
 </body>
 </html>

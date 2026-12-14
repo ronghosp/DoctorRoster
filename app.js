@@ -229,7 +229,7 @@
   async function prevPool(k) {
     const prev = S.months.map(x => x.month).filter(x => x < k).sort().pop();
     if (!prev) return null;
-    try { const pm = await api('getMonth', { month: prev }); if (pm && pm.pool && pm.pool.length) return pm.pool.map(p => ({ name: p.name, on: p.on !== false })); } catch (e) { }
+    try { const pm = await api('getMonth', { month: prev }); if (pm && pm.pool && pm.pool.length) return pm.pool.map(p => ({ name: p.name, on: p.on !== false, color: p.color || '' })); } catch (e) { }
     return null;
   }
   function normMonth(m, pool) {
@@ -264,6 +264,13 @@
   const activeShifts = () => S.settings.shifts.filter(s => s.active !== false);
   function groupRuns(arr, f) { const o = []; arr.forEach(x => { const k = f(x) || ''; if (o.length && o[o.length - 1].key === k) o[o.length - 1].items.push(x); else o.push({ key: k, items: [x] }); }); return o; }
 
+  // สีประจำตัวแพทย์ (เก็บในรายชื่อแพทย์ประจำเดือน → ดึงต่อเดือนถัดไปอัตโนมัติ)
+  const PALETTE = ['#f87171', '#fb923c', '#fbbf24', '#a3e635', '#34d399', '#22d3ee', '#60a5fa', '#a78bfa', '#f472b6', '#94a3b8', '#facc15', '#2dd4bf', '#c084fc', '#fda4af'];
+  const docColor = n => { const p = S.cur && S.cur.pool && S.cur.pool.find(x => x.name === n); return (p && /^#[0-9a-f]{6}$/i.test(p.color || '')) ? p.color : ''; };
+  const tint = c => { if (!c) return ''; const v = parseInt(c.slice(1), 16); return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},.38)`; };
+  const bgAttr = n => { const t = tint(docColor(n)); return t ? ` style="background:${t}"` : ''; };
+  const paintCell = sel => { const td = sel.parentElement; if (td) td.style.background = tint(docColor(sel.value)); };
+
   function headHtml(shifts, lead) {
     let r1 = lead, r2 = '';
     groupRuns(shifts, s => s.group).forEach(g => {
@@ -288,7 +295,7 @@
       shifts.forEach(s => {
         const v = day[s.key] || '';
         const list = v && !docs.includes(v) ? docs.concat([v]) : docs;
-        h += `<td><select data-k="${s.key}" ${editable ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}${onLeave(n, d) ? ' (ลา)' : ''}</option>`).join('')}</select></td>`;
+        h += `<td${bgAttr(v)}><select data-k="${s.key}" ${editable ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}${onLeave(n, d) ? ' (ลา)' : ''}</option>`).join('')}</select></td>`;
       });
       const lvs = Object.keys(S.cur.leave || {}).filter(n => onLeave(n, d));
       h += `<td class="leave noprint" ${editable ? 'title="คลิกเพื่อแก้ผู้ลา (รวมวันหยุด)"' : ''}>${lvs.map(n => `<span class="chip">${esc(n)}</span>`).join('') || (editable ? '<span class="hint">+</span>' : '')}</td></tr>`;
@@ -298,6 +305,7 @@
     checkConflicts(); setStatus();
   }
 
+  $('grid').addEventListener('change', e => { const s0 = e.target.closest('select'); if (s0) paintCell(s0); });
   $('grid').addEventListener('change', e => {
     const sel = e.target.closest('select'); if (!sel) return;
     const d = sel.closest('tr').dataset.d;
@@ -476,17 +484,19 @@
     if (!S.cur) return;
     const ed = can('admin', 'editor');
     $('poolMonth').textContent = label(S.cur.month);
-    $('tPool').innerHTML = '<tr><th style="width:40px">#</th><th style="width:70px">ขึ้นเวร</th><th>ชื่อในตาราง</th><th>วันลาเดือนนี้</th><th style="width:170px"></th></tr>' +
+    $('tPool').innerHTML = '<tr><th style="width:40px">#</th><th style="width:70px">ขึ้นเวร</th><th>ชื่อในตาราง</th><th style="width:120px">สี</th><th>วันลาเดือนนี้</th><th style="width:170px"></th></tr>' +
       S.cur.pool.map((p, i) => {
         const lv = (S.cur.leave[p.name] || []).slice().sort((a, b) => a - b);
         return `<tr class="${p.on ? '' : 'off'}"><td>${i + 1}</td><td><input type="checkbox" class="tog" data-i="${i}" data-f="on" ${p.on ? 'checked' : ''} ${ed ? '' : 'disabled'}></td>
         <td><input type="text" data-i="${i}" data-f="name" value="${esc(p.name)}" ${ed ? '' : 'disabled'}></td>
+        <td><input type="color" data-i="${i}" data-f="color" value="${docColor(p.name) || '#e5e7eb'}" style="width:38px;height:28px;padding:0;border:1px solid var(--line);border-radius:6px;${docColor(p.name) ? '' : 'opacity:.4'}" ${ed ? '' : 'disabled'} title="เลือกสีประจำตัวแพทย์"> ${ed && docColor(p.name) ? `<button class="btn sm ghost" data-clr="${i}" title="ไม่ใช้สี">✕</button>` : ''}</td>
         <td>${lv.length ? lv.map(d => `<span class="chip">${d}</span>`).join('') : '<span class="hint">–</span>'}</td>
         <td>${ed ? `<button class="btn sm" data-lv="${i}">วันลา</button> <button class="btn sm ghost" data-up="${i}">↑</button> <button class="btn sm ghost" data-dn="${i}">↓</button>` : ''}</td></tr>`;
       }).join('');
   }
   $('tPool').onchange = e => {
     const t = e.target, i = t.dataset.i; if (i == null) return; const p = S.cur.pool[i];
+    if (t.dataset.f === 'color') { p.color = t.value; markDirty(); drawPool(); renderGrid(); drawDay(); return; }
     if (t.dataset.f === 'on') { p.on = t.checked; markDirty(); drawPool(); renderGrid(); drawDay(); }
     if (t.dataset.f === 'name') {
       const old = p.name, nw = t.value.trim();
@@ -501,9 +511,15 @@
   };
   $('tPool').onclick = e => {
     const t = e.target.dataset;
+    if (t.clr != null) { delete S.cur.pool[+t.clr].color; markDirty(); drawPool(); renderGrid(); drawDay(); return; }
     if (t.lv != null) return leaveModal(S.cur.pool[+t.lv].name);
     const mv = (i, d) => { const j = i + d; if (j < 0 || j >= S.cur.pool.length) return; [S.cur.pool[i], S.cur.pool[j]] = [S.cur.pool[j], S.cur.pool[i]]; markDirty(); renderAll(); };
     if (t.up != null) mv(+t.up, -1); if (t.dn != null) mv(+t.dn, 1);
+  };
+  $('poolAuto').onclick = () => {
+    const used = new Set(S.cur.pool.map(p => p.color).filter(Boolean)); let n = 0;
+    S.cur.pool.forEach(p => { if (p.color) return; const c = PALETTE.find(x => !used.has(x)) || PALETTE[n % PALETTE.length]; p.color = c; used.add(c); n++; });
+    markDirty(); drawPool(); renderGrid(); drawDay(); toast(n ? `ใส่สีให้ ${n} คน (เปลี่ยนรายคนได้)` : 'ทุกคนมีสีแล้ว');
   };
   $('poolAdd').onclick = () => {
     const n = (prompt('ชื่อแพทย์ (ชื่อที่ใช้ในตาราง)') || '').trim(); if (!n) return;
@@ -581,7 +597,7 @@
       h += `<tr data-d="${d}" class="${ws}${wf ? ' wk-first' : ''}"><td class="sd" ${ed ? 'title="คัดลอกแถว"' : ''}>${d}<small>${TH_D[w]}</small>${wf ? `<button class="btn sm wkcp" data-wk="${d}" title="คัดลอกวันนี้ไปทุกวันทำการที่เหลือในสัปดาห์ (ข้ามคนที่ลา) แล้วแก้รายเวรได้">⇣ ทั้งสัปดาห์</button>` : ''}</td>`;
       rooms.forEach(r => ['M', 'A'].forEach(hf => {
         const key = r.k + '_' + hf, v = o[key] || '', list = v && !N.includes(v) ? N.concat([v]) : N;
-        h += `<td class="${hf === 'A' ? 'half2' : ''}"><select data-k="${key}" ${ed ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}${onLeave(n, d) ? ' (ลา)' : ''}</option>`).join('')}</select></td>`;
+        h += `<td class="${hf === 'A' ? 'half2' : ''}"${bgAttr(v)}><select data-k="${key}" ${ed ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}${onLeave(n, d) ? ' (ลา)' : ''}</option>`).join('')}</select></td>`;
       }));
       h += `<td class="leave" ${ed ? 'title="คลิกเพื่อแก้ผู้ลา"' : ''}>${lv.map(n => `<span class="chip">${esc(n)}</span>`).join('') || (ed ? '<span class="hint">+</span>' : '')}</td>${ed ? `<td class="act"><button class="btn sm ghost" data-menu="${d}">⋯</button></td>` : ''}</tr>`;
     }
@@ -600,6 +616,7 @@
     });
     return n;
   }
+  $('dgrid').addEventListener('change', e => { const s0 = e.target.closest('select'); if (s0) paintCell(s0); });
   $('dgrid').addEventListener('change', e => {
     const s = e.target.closest('select'); if (!s) return; const d = s.closest('tr').dataset.d;
     S.cur.dayDays[d] = S.cur.dayDays[d] || {};
@@ -725,8 +742,8 @@
       const dd = S.cur.dayDays[d] || {}, day = S.cur.days[d] || {};
       const lv = Object.keys(S.cur.leave || {}).filter(n => onLeave(n, d));
       h += `<tr class="${hol.has(d) ? 'hol' : ''}"><td class="d">${d}<small>${TH_D[wday(k, d)]}</small></td>`;
-      rooms.forEach(r => ['M', 'A'].forEach(hf => h += `<td>${esc(dd[r.k + '_' + hf] || '')}</td>`));
-      shifts.forEach((s, i) => h += `<td class="${i === 0 ? 'sep' : ''}">${esc(day[s.key] || '')}</td>`);
+      rooms.forEach(r => ['M', 'A'].forEach(hf => h += `<td${bgAttr(dd[r.k + '_' + hf])}>${esc(dd[r.k + '_' + hf] || '')}</td>`));
+      shifts.forEach((s, i) => h += `<td class="${i === 0 ? 'sep' : ''}"${bgAttr(day[s.key])}>${esc(day[s.key] || '')}</td>`);
       h += `<td class="lv sep">${lv.map(esc).join(', ')}</td></tr>`;
     }
     h += '</tbody></table>';
