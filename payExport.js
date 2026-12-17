@@ -43,10 +43,13 @@
     const nd = new Date(by - 543, mm, 0).getDate();
     const hol = new Set((m.holidays || []).map(Number));
     const days = m.days || {}, first = Object.assign({}, days[0] || {}, o.firstNight || {});
-    // เวรเฉพาะช่วง 7 วันอันตราย (s.period เช่น ER เช้าคนที่ 2) นับเฉพาะเดือนที่มีคนอยู่เวรนั้น
+    // เวรที่ติ๊ก "เฉพาะ 7 วันอันตราย" นับเฉพาะเดือนที่มีคนอยู่เวรนั้น
     const used = k => Object.keys(days).some(d => +d > 0 && (days[d] || {})[k]) || !!first[k];
     const shifts = st.shifts.filter(s => isEr(s) && (!s.period || used(s.key)));
-    const rates = [...new Set(shifts.map(s => Number(s.rate || 0)))].sort((a, b) => a - b);
+    // ช่วง 7 วันอันตราย (o.periodDays): ช่อง OPD นอกเวลา = ER เช้าคนที่ 2 → นับในแบบฟอร์ม ER เฉพาะวันในช่วง
+    const pDays = new Set((o.periodDays || []).map(Number));
+    const opd = st.shifts.filter(s => s.active !== false && !isEr(s) && /^OPD/.test(s.group || s.key || '') && [...pDays].some(d => (days[d] || {})[s.key]));
+    const rates = [...new Set(shifts.concat(opd).map(s => Number(s.rate || 0)))].sort((a, b) => a - b);
     const SH = 8; // ชั่วโมงต่อเวร
     const aut = {}; (m.autopsy || []).forEach(a => { const k = a.d + '|' + a.key; aut[k] = (aut[k] || 0) + (Number(a.h) || 1); });
     const cnt = {}; // nick → rate → day → {n: เวรเต็ม, p: เวรถูกหัก, hrs: ชั่วโมงที่เหลือ}
@@ -58,7 +61,7 @@
     for (let d = 1; d <= nd; d++) shifts.forEach(s => {
       const n = isNight(s) ? (d === 1 ? first[s.key] : (days[d - 1] || {})[s.key]) : (days[d] || {})[s.key];
       add(n, Number(s.rate || 0), d, aut[d + '|' + s.key]);
-    });
+    }) || (pDays.has(d) && opd.forEach(s => add((days[d] || {})[s.key], Number(s.rate || 0), d, aut[d + '|' + s.key])));
     // รายชื่อ: เฉพาะแพทย์ที่มีเวร ER ในเดือนนั้น · เรียงตามลำดับในตั้งค่า → รายชื่อแพทย์
     const info = normInfo(st);
     const names = new Set(Object.keys(cnt));

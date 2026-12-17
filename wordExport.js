@@ -12,7 +12,11 @@
     const st = o.settings, m = o.month;
     const FONT = st.font || DEFAULT_FONT;
     // แบบฟอร์ม Word: ตัด OPD นอกเวลา + เวรดึกฝั่งวอร์ด (WN) และเรียงเวร ER เป็น ดึก-เช้า-บ่าย
-    const shifts = st.shifts.filter(s => s.active !== false && !s.period && !WORD_SKIP.includes(s.key) && !/^OPD/.test(s.group || ''));
+    // เวรดึกวอร์ด (WN) แสดงเมื่อเดือนนั้นมีคนอยู่เวรนี้ (เช่น ช่วง 7 วันอันตราย) — เดือนปกติตัดออกเหมือนเดิม
+    const hasVal = k => Object.keys(m.days || {}).some(d => ((m.days || {})[d] || {})[k]) || !!(o.firstNight || {})[k];
+    const shifts = st.shifts.filter(s => s.active !== false && !s.period && !(WORD_SKIP.includes(s.key) && !(s.key === 'WN' && hasVal('WN'))) && !/^OPD/.test(s.group || ''));
+    const pDays = new Set((o.periodDays || []).map(Number));
+    const opdKeys = st.shifts.filter(s => s.active !== false && /^OPD/.test(s.group || '')).map(s => s.key);
     // เวรเฉพาะช่วง 7 วันอันตราย (เช่น ER เช้า คนที่ 2) ไม่เพิ่มคอลัมน์ — ใส่ชื่อต่อในคอลัมน์เวรเดียวกัน (กลุ่ม/เวลาเดียวกัน) เป็น "ก / ข"
     const extra = {};
     st.shifts.filter(s => s.active !== false && s.period).forEach(p => {
@@ -74,7 +78,7 @@
       // วันที่ 1 ใช้ข้อมูลวันสุดท้ายของเดือนก่อน (o.firstNight) หรือช่องที่กรอกเอง (days[0])
       const prev = d === 1 ? Object.assign({}, (m.days && m.days[0]) || {}, o.firstNight || {}) : ((m.days && m.days[d - 1]) || {});
       const pick = (src, s) => [src[s.key]].concat((extra[s.key] || []).map(p => src[p.key])).filter(Boolean).join(' / ');
-      const val = s => isNight(s) ? pick(prev, s) : pick(day, s);
+      const val = s => isNight(s) ? pick(prev, s) : (s.key === 'EM' && pDays.has(d)) ? [pick(day, s)].concat(opdKeys.map(k => day[k])).filter(Boolean).join(' / ') : pick(day, s);
       rows.push(new D.TableRow({
         height: { value: 330, rule: D.HeightRule.ATLEAST },
         children: [cell(String(d), { w: DATE_W, bold: h, color: h ? 'C00000' : undefined, fill })]
