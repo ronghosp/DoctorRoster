@@ -261,7 +261,22 @@
   function markDirty() { S.dirty = true; setStatus(); }
 
   // ===================== GRID =====================
-  const activeShifts = () => S.settings.shifts.filter(s => s.active !== false);
+  // เวรเฉพาะช่วง 7 วันอันตราย (s.period) แสดงเฉพาะเดือนที่มีช่วงนั้น
+  const activeShifts = (k = S.cur && S.cur.month) => S.settings.shifts.filter(s => s.active !== false && (!s.period || !k || monthHasPeriod(k)));
+
+  // ===================== ช่วง 7 วันอันตราย =====================
+  // settings.periods: บรรทัดละช่วง "เริ่ม|ถึง|ชื่อช่วง" วันที่แบบ YYYY-MM-DD (ปี พ.ศ. หรือ ค.ศ. ก็ได้) เช่น 2569-12-31|2570-01-03|ปีใหม่
+  function parsePeriod(line) {
+    const [a, b, n] = String(line || '').split('|').map(x => (x || '').trim());
+    const be = t => { const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t || ''); if (!m) return ''; let y = +m[1]; if (y < 2400) y += 543; return y + '-' + String(+m[2]).padStart(2, '0') + '-' + String(+m[3]).padStart(2, '0'); };
+    const from = be(a), to = be(b) || from;
+    if (!from) return null;
+    return from <= to ? { from, to, name: n || '7 วันอันตราย' } : { from: to, to: from, name: n || '7 วันอันตราย' };
+  }
+  const periods = () => (S.settings.periods || []).map(parsePeriod).filter(Boolean);
+  const dkey = (k, d) => k + '-' + String(d).padStart(2, '0');
+  const periodOf = (k, d) => { const t = dkey(k, d), p = periods().find(x => t >= x.from && t <= x.to); return p ? p.name : ''; };
+  const monthHasPeriod = k => periods().some(p => p.from.slice(0, 7) <= k && p.to.slice(0, 7) >= k);
   function groupRuns(arr, f) { const o = []; arr.forEach(x => { const k = f(x) || ''; if (o.length && o[o.length - 1].key === k) o[o.length - 1].items.push(x); else o.push({ key: k, items: [x] }); }); return o; }
 
   // สีประจำตัวแพทย์ (เก็บในรายชื่อแพทย์ประจำเดือน → ดึงต่อเดือนถัดไปอัตโนมัติ)
@@ -291,9 +306,11 @@
     let h = headHtml(shifts, '<th rowspan="4">วันที่</th>').replace('</tr><tr>', '<th rowspan="4" class="noprint">ผู้ลา</th></tr><tr>') + '<tbody>';
     for (let d = 1; d <= nDays(k); d++) {
       const day = S.cur.days[d] || {};
-      h += `<tr class="${hol.has(d) ? 'hol' : ''}" data-d="${d}"><td class="d" title="คลิกเพื่อสลับวันหยุด">${d}<small>${TH_D[wday(k, d)]}</small></td>`;
+      const pd = periodOf(k, d);
+      h += `<tr class="${hol.has(d) ? 'hol' : ''}${pd ? ' dz' : ''}" data-d="${d}"><td class="d" title="คลิกเพื่อสลับวันหยุด">${d}<small>${TH_D[wday(k, d)]}</small>${pd ? `<span class="dzb" title="${esc(pd)}">7 วันอันตราย</span>` : ''}</td>`;
       shifts.forEach(s => {
         const v = day[s.key] || '';
+        if (s.period && !pd && !v) { h += '<td class="na" title="ใช้เฉพาะช่วง 7 วันอันตราย">–</td>'; return; }
         const list = v && !docs.includes(v) ? docs.concat([v]) : docs;
         h += `<td${bgAttr(v)}><select data-k="${s.key}" ${editable ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}${onLeave(n, d) ? ' (ลา)' : ''}</option>`).join('')}</select></td>`;
       });
@@ -318,7 +335,9 @@
     markDirty(); checkConflicts();
   });
   // รูปแบบเวร: วันธรรมดา 1 คน = ER บ่าย→ดึก · วันหยุด = ER เช้า→บ่าย (เลือกเช้าแล้วบ่ายตาม แก้บ่ายแยกได้) และ วอร์ด เช้า+บ่าย แล้วต่อ ER ดึก
+  // ช่วง 7 วันอันตราย: ER เช้า→บ่าย · วอร์ด เช้า+บ่าย+ดึก (คนเดียว) · ER ดึก และ ER เช้าคนที่ 2 เลือกแยก
   function nightLinks(d, k) {
+    if (periodOf(S.cur.month, d)) return { EM: ['EA'], WM: ['WA', 'WN'], WA: ['WM', 'WN'] }[k] || [];
     const hol = S.cur.holidays.map(Number).includes(Number(d));
     if (!hol) return k === 'EA' ? ['EN'] : [];
     return { EM: ['EA'], WM: ['WA', 'EN'], WA: ['WM', 'EN'] }[k] || []; // ER: เช้า→บ่าย (เวรคู่) แต่แก้บ่ายแยกได้
@@ -741,7 +760,8 @@
     for (let d = 1; d <= N; d++) {
       const dd = S.cur.dayDays[d] || {}, day = S.cur.days[d] || {};
       const lv = Object.keys(S.cur.leave || {}).filter(n => onLeave(n, d));
-      h += `<tr class="${hol.has(d) ? 'hol' : ''}"><td class="d">${d}<small>${TH_D[wday(k, d)]}</small></td>`;
+      const pd = periodOf(k, d);
+      h += `<tr class="${hol.has(d) ? 'hol' : ''}"><td class="d">${d}${pd ? '*' : ''}<small>${TH_D[wday(k, d)]}</small></td>`;
       rooms.forEach(r => ['M', 'A'].forEach(hf => h += `<td${bgAttr(dd[r.k + '_' + hf])}>${esc(dd[r.k + '_' + hf] || '')}</td>`));
       shifts.forEach((s, i) => h += `<td class="${i === 0 ? 'sep' : ''}"${bgAttr(day[s.key])}>${esc(day[s.key] || '')}</td>`);
       h += `<td class="lv sep">${lv.map(esc).join(', ')}</td></tr>`;
@@ -749,12 +769,16 @@
     h += '</tbody></table>';
     const hosp = (S.settings && S.settings.hospital) || '';
     $('printAll').innerHTML = `<h3>ตารางเวรแพทย์ในเวลาและนอกเวลาราชการ ${esc(hosp)}</h3><div class="sub">เดือน ${esc(label(k))}</div>` + h +
-      (S.cur.note ? `<div class="sub" style="text-align:left;margin-top:4px">แพทย์ ANC: ${esc(S.cur.note)}</div>` : '');
+      (S.cur.note ? `<div class="sub" style="text-align:left;margin-top:4px">แพทย์ ANC: ${esc(S.cur.note)}</div>` : '') +
+      (monthHasPeriod(k) ? `<div class="sub" style="text-align:left;margin-top:2px">* ช่วง 7 วันอันตราย (${esc(periodsText(k))})</div>` : '');
     document.body.classList.add('printall');
     const done = () => { document.body.classList.remove('printall'); $('printAll').innerHTML = ''; window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
     setTimeout(() => print(), 50);
   }
+  const TH_MS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  const thDate = t => { const [y, m, d] = t.split('-').map(Number); return d + ' ' + TH_MS[m - 1] + ' ' + String(y).slice(2); };
+  const periodsText = k => periods().filter(p => p.from.slice(0, 7) <= k && p.to.slice(0, 7) >= k).map(p => `${p.name} ${thDate(p.from)} – ${thDate(p.to)}`).join(', ');
   $('btnPrintAll').onclick = printAll; $('btnPrintAll2').onclick = printAll;
   $('btnDayWord').onclick = () => run(async () => {
     if (!window.docx) throw new Error('โหลดไลบรารี Word ไม่สำเร็จ ตรวจสอบอินเทอร์เน็ต');
@@ -772,7 +796,7 @@
   async function renderSummary() {
     const k = $('sMon').value;
     const m = (S.cur && S.cur.month === k) ? S.cur : await run(() => api('getMonth', { month: k }));
-    const shifts = activeShifts(), rg = $('sRange').value, last = nDays(k);
+    const shifts = activeShifts(k), rg = $('sRange').value, last = nDays(k);
     const from = rg === 'h2' ? 16 : 1, to = rg === 'h1' ? 15 : last;
     const rows = {};
     // เวรดึก (00.30-08.30): วันที่ 1 ใช้ชื่อที่ยกมาจากเดือนก่อน · คนที่อยู่เวรดึกของวันสุดท้ายนับเป็นเดือนถัดไป
@@ -798,7 +822,8 @@
     const rgTxt = rg === 'all' ? '' : ` (วันที่ ${from}–${to})`;
     $('sTitle').textContent = 'สรุปค่าตอบแทนเวรแพทย์นอกเวลาราชการ ' + label(k) + rgTxt;
     const [sy, sm] = k.split('-').map(Number), spk = sm === 1 ? key(sy - 1, 12) : key(sy, sm - 1);
-    $('sNote').textContent = `เวรดึก: วันที่ 1 นับตามชื่อที่ยกมาจากเดือน ${label(spk)}${Object.keys(carry).length ? '' : ' (ยังไม่มีข้อมูล — กรอกที่หน้าเวรนอกเวลา)'} · ผู้อยู่เวรดึกของวันที่ ${last} นับเป็นค่าตอบแทนเดือนถัดไป`;
+    $('sNote').textContent = `เวรดึก: วันที่ 1 นับตามชื่อที่ยกมาจากเดือน ${label(spk)}${Object.keys(carry).length ? '' : ' (ยังไม่มีข้อมูล — กรอกที่หน้าเวรนอกเวลา)'} · ผู้อยู่เวรดึกของวันที่ ${last} นับเป็นค่าตอบแทนเดือนถัดไป` +
+      (monthHasPeriod(k) ? ` · ช่วง 7 วันอันตราย: ${periodsText(k)} (รวมเวรที่เพิ่มแล้ว)` : '');
     const hol = m ? (m.holidays || []).filter(d => d >= from && d <= to).length : 0;
     $('kpis').innerHTML = [['รวมค่าตอบแทน', fmt(gAmt) + ' ฿'], ['จำนวนเวรทั้งหมด', gCnt], ['แพทย์ที่ขึ้นเวร', names.length + ' คน'], ['วันหยุดในช่วงนี้', hol + ' วัน']]
       .map(([a, b]) => `<div class="kpi"><span>${a}</span><b>${b}</b></div>`).join('');
@@ -808,7 +833,7 @@
 
   // ----- ชันสูตรพลิกศพระหว่างเวร ER (การเงินบันทึก · หักชั่วโมงเวร) -----
   let AUT = null; // { k, m, firstNight, list, dirty }
-  const erShifts = () => activeShifts().filter(PayExport.isEr);
+  const erShifts = () => activeShifts(AUT ? AUT.k : undefined).filter(PayExport.isEr);
   async function loadAut(k, m) {
     if (AUT && AUT.k === k && AUT.dirty) { AUT.m = m; drawAut(); return; }
     const firstNight = (S.cur && S.cur.month === k) ? S.prevNight : await prevMonthNight(k);
@@ -816,7 +841,7 @@
     drawAut();
   }
   function autWho(a) {
-    const s = activeShifts().find(x => x.key === a.key), days = (AUT.m && AUT.m.days) || {}; if (!s) return '';
+    const s = activeShifts(AUT.k).find(x => x.key === a.key), days = (AUT.m && AUT.m.days) || {}; if (!s) return '';
     if (WordExport.isNight(s)) return a.d == 1 ? ((AUT.firstNight || {})[s.key] || (days[0] || {})[s.key] || '') : ((days[a.d - 1] || {})[s.key] || '');
     return (days[a.d] || {})[s.key] || '';
   }
@@ -889,6 +914,7 @@
     draft = JSON.parse(JSON.stringify(S.settings));
     $('setHosp').value = draft.hospital; $('setTitle').value = draft.title; $('setFont').value = draft.font || 'Sarabun';
     $('setHol').value = (draft.holidays || []).join('\n');
+    $('setPer').value = (draft.periods || []).join('\n');
     $('setLvCol').value = draft.leaveCsvCol || 'AA';
     docRows = draft.doctors.map(n => Object.assign({ nick: n, full: '', pos: '' }, draft.doctorInfo[n] || {}, { nick: n }));
     drawDocs(); drawShifts(); drawRooms(); drawPay();
@@ -929,14 +955,15 @@
 
   const SH_F = [['group', 'กลุ่ม'], ['sub', 'กลุ่มย่อย'], ['label', 'ช่วง'], ['time', 'เวลา'], ['rate', 'อัตรา (บาท)'], ['csvCol', 'คอลัมน์ CSV']];
   function drawShifts() {
-    $('tSh').innerHTML = '<tr><th>#</th>' + SH_F.map(f => `<th>${f[1]}</th>`).join('') + '<th>ใช้งาน</th><th style="width:120px"></th></tr>' +
+    $('tSh').innerHTML = '<tr><th>#</th>' + SH_F.map(f => `<th>${f[1]}</th>`).join('') + '<th>ใช้งาน</th><th title="แสดงและจัดเวรได้เฉพาะวันในช่วง 7 วันอันตราย">เฉพาะ 7 วัน<br>อันตราย</th><th style="width:120px"></th></tr>' +
       draft.shifts.map((s, i) => `<tr><td>${i + 1}</td>${SH_F.map(([f]) => `<td><input data-i="${i}" data-f="${f}" value="${esc(s[f])}" ${f === 'rate' ? 'type="number" style="width:100px"' : ''}${f === 'csvCol' ? 'style="width:70px"' : ''}></td>`).join('')}
       <td style="text-align:center"><input type="checkbox" data-i="${i}" data-f="active" ${s.active !== false ? 'checked' : ''}></td>
+      <td style="text-align:center"><input type="checkbox" data-i="${i}" data-f="period" ${s.period ? 'checked' : ''}></td>
       <td><button class="btn ghost" data-up="${i}">↑</button> <button class="btn ghost" data-dn="${i}">↓</button> <button class="x" data-del="${i}">×</button></td></tr>`).join('');
   }
   $('tSh').oninput = e => {
     const t = e.target, i = t.dataset.i, f = t.dataset.f; if (i == null) return;
-    draft.shifts[i][f] = f === 'active' ? t.checked : f === 'rate' ? Number(t.value) : f === 'csvCol' ? t.value.trim().toUpperCase() : t.value;
+    draft.shifts[i][f] = (f === 'active' || f === 'period') ? t.checked : f === 'rate' ? Number(t.value) : f === 'csvCol' ? t.value.trim().toUpperCase() : t.value;
   };
   $('tSh').onclick = e => {
     const t = e.target.dataset;
@@ -968,6 +995,9 @@
     draft.leaveCsvCol = $('setLvCol').value.trim().toUpperCase() || 'AA';
     draft.hospital = $('setHosp').value.trim(); draft.title = $('setTitle').value.trim(); draft.font = $('setFont').value.trim() || 'Sarabun';
     draft.holidays = $('setHol').value.split('\n').map(s => s.trim()).filter(Boolean);
+    const perL = $('setPer').value.split('\n').map(s => s.trim()).filter(Boolean), badP = perL.filter(l => !parsePeriod(l));
+    if (badP.length) throw new Error('รูปแบบช่วง 7 วันอันตรายไม่ถูกต้อง: ' + badP[0] + ' (ใช้ เริ่ม|ถึง|ชื่อช่วง เช่น 2569-12-31|2570-01-03|ปีใหม่)');
+    draft.periods = perL;
     docRows.forEach(r => { r.full = String(r.full || '').trim(); r.pos = String(r.pos || '').trim(); r.nick = String(r.nick || '').trim() || nickOf(r.full); });
     draft.doctors = [...new Set(docRows.map(r => r.nick).filter(Boolean))];
     docRows.filter(r => r.nick).forEach(r => draft.doctorInfo[r.nick] = { full: r.full, pos: r.pos });
@@ -997,8 +1027,13 @@
   // ===================== defaults =====================
   function normSettings(s) {
     const d = DEFAULT_SETTINGS(); s = s || {};
-    const shifts = (s.shifts && s.shifts.length) ? s.shifts : d.shifts;
-    return { hospital: s.hospital || d.hospital, title: s.title || d.title, font: s.font || 'Sarabun', doctors: s.doctors || d.doctors, shifts, rooms: (s.rooms && s.rooms.length) ? s.rooms.map(r => r.fixed === undefined ? Object.assign({}, r, { fixed: (d.rooms.find(x => x.k === r.k) || {}).fixed || '' }) : r) : d.rooms, leaveCsvCol: s.leaveCsvCol || 'AA', holidays: s.holidays || d.holidays, pay: PayExport.normPay(s.pay), doctorInfo: PayExport.normInfo(s) };
+    let shifts = (s.shifts && s.shifts.length) ? s.shifts : d.shifts;
+    // v1.4.0: ตั้งค่าเดิมที่ยังไม่มีช่วง 7 วันอันตราย → เพิ่มเวร ER เช้าคนที่ 2 ต่อจาก ER เช้า (ครั้งเดียว ถ้าลบทิ้งภายหลังจะไม่เพิ่มกลับ)
+    if (!Array.isArray(s.periods) && !shifts.some(x => x.key === 'EM2')) {
+      shifts = shifts.slice(); const i = shifts.findIndex(x => x.key === 'EM');
+      shifts.splice(i > -1 ? i + 1 : shifts.length, 0, d.shifts.find(x => x.key === 'EM2'));
+    }
+    return { periods: Array.isArray(s.periods) ? s.periods : d.periods, hospital: s.hospital || d.hospital, title: s.title || d.title, font: s.font || 'Sarabun', doctors: s.doctors || d.doctors, shifts, rooms: (s.rooms && s.rooms.length) ? s.rooms.map(r => r.fixed === undefined ? Object.assign({}, r, { fixed: (d.rooms.find(x => x.k === r.k) || {}).fixed || '' }) : r) : d.rooms, leaveCsvCol: s.leaveCsvCol || 'AA', holidays: s.holidays || d.holidays, pay: PayExport.normPay(s.pay), doctorInfo: PayExport.normInfo(s) };
   }
   function DEFAULT_SETTINGS() {
     return {
@@ -1010,9 +1045,11 @@
         { key: 'WN', group: 'แพทย์วอร์ด', sub: 'IPD/LR', label: 'ดึก', time: '00.30-08.30', rate: 1200, csvCol: 'Z', active: true },
         { key: 'OPD', group: 'OPD นอกเวลา', sub: '', label: '', time: '8.30-16.30', rate: 2200, csvCol: 'V', active: true },
         { key: 'EM', group: 'แพทย์เวร', sub: 'ER', label: 'เช้า', time: '8.30-16.30', rate: 2200, csvCol: 'W', active: true },
+        { key: 'EM2', group: 'แพทย์เวร', sub: 'ER', label: 'เช้า คนที่ 2', time: '8.30-16.30', rate: 2200, csvCol: '', active: true, period: true },
         { key: 'EA', group: 'แพทย์เวร', sub: 'ER', label: 'บ่าย', time: '16.30-00.30', rate: 2200, csvCol: 'X', active: true },
         { key: 'EN', group: 'แพทย์เวร', sub: 'ER', label: 'ดึก', time: '00.30-08.30', rate: 1200, csvCol: 'Y', active: true }
       ],
+      periods: ['2569-12-31|2570-01-03|ปีใหม่'],
       rooms: DEFAULT_ROOMS(), leaveCsvCol: 'AA',
       holidays: ['01-01|วันขึ้นปีใหม่', '04-06|วันจักรี', '04-13|สงกรานต์', '04-14|สงกรานต์', '04-15|สงกรานต์', '05-01|วันแรงงาน', '05-04|วันฉัตรมงคล', '06-03|วันเฉลิมฯ พระราชินี', '07-28|วันเฉลิมฯ ร.10', '08-12|วันแม่แห่งชาติ', '10-13|วันนวมินทรมหาราช', '10-23|วันปิยมหาราช', '12-05|วันพ่อแห่งชาติ', '12-10|วันรัฐธรรมนูญ', '12-31|วันสิ้นปี', '2026-12-07|ชดเชยวันพ่อแห่งชาติ']
     };

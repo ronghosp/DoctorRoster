@@ -12,7 +12,13 @@
     const st = o.settings, m = o.month;
     const FONT = st.font || DEFAULT_FONT;
     // แบบฟอร์ม Word: ตัด OPD นอกเวลา + เวรดึกฝั่งวอร์ด (WN) และเรียงเวร ER เป็น ดึก-เช้า-บ่าย
-    const shifts = st.shifts.filter(s => s.active !== false && !WORD_SKIP.includes(s.key) && !/^OPD/.test(s.group || ''));
+    const shifts = st.shifts.filter(s => s.active !== false && !s.period && !WORD_SKIP.includes(s.key) && !/^OPD/.test(s.group || ''));
+    // เวรเฉพาะช่วง 7 วันอันตราย (เช่น ER เช้า คนที่ 2) ไม่เพิ่มคอลัมน์ — ใส่ชื่อต่อในคอลัมน์เวรเดียวกัน (กลุ่ม/เวลาเดียวกัน) เป็น "ก / ข"
+    const extra = {};
+    st.shifts.filter(s => s.active !== false && s.period).forEach(p => {
+      const t = shifts.find(s => s.key === p.pairWith) || shifts.find(s => s.group === p.group && s.sub === p.sub && s.time === p.time);
+      if (t) (extra[t.key] = extra[t.key] || []).push(p);
+    });
     const en = shifts.findIndex(s => s.key === 'EN'), em = shifts.findIndex(s => s.key === 'EM');
     if (en > -1 && em > -1 && en > em) shifts.splice(em, 0, shifts.splice(en, 1)[0]);
     const [by, mm] = m.month.split('-').map(Number);
@@ -67,7 +73,8 @@
       // เวรดึก 00.30-08.30 ของวันที่ d = คนที่ต่อจากเวรบ่ายของวันที่ d-1 (ในหน้าเว็บบันทึกไว้ที่วัน d-1)
       // วันที่ 1 ใช้ข้อมูลวันสุดท้ายของเดือนก่อน (o.firstNight) หรือช่องที่กรอกเอง (days[0])
       const prev = d === 1 ? Object.assign({}, (m.days && m.days[0]) || {}, o.firstNight || {}) : ((m.days && m.days[d - 1]) || {});
-      const val = s => isNight(s) ? (prev[s.key] || '') : (day[s.key] || '');
+      const pick = (src, s) => [src[s.key]].concat((extra[s.key] || []).map(p => src[p.key])).filter(Boolean).join(' / ');
+      const val = s => isNight(s) ? pick(prev, s) : pick(day, s);
       rows.push(new D.TableRow({
         height: { value: 330, rule: D.HeightRule.ATLEAST },
         children: [cell(String(d), { w: DATE_W, bold: h, color: h ? 'C00000' : undefined, fill })]

@@ -42,9 +42,11 @@
     const [by, mm] = m.month.split('-').map(Number);
     const nd = new Date(by - 543, mm, 0).getDate();
     const hol = new Set((m.holidays || []).map(Number));
-    const shifts = st.shifts.filter(isEr);
-    const rates = [...new Set(shifts.map(s => Number(s.rate || 0)))].sort((a, b) => a - b);
     const days = m.days || {}, first = Object.assign({}, days[0] || {}, o.firstNight || {});
+    // เวรเฉพาะช่วง 7 วันอันตราย (s.period เช่น ER เช้าคนที่ 2) นับเฉพาะเดือนที่มีคนอยู่เวรนั้น
+    const used = k => Object.keys(days).some(d => +d > 0 && (days[d] || {})[k]) || !!first[k];
+    const shifts = st.shifts.filter(s => isEr(s) && (!s.period || used(s.key)));
+    const rates = [...new Set(shifts.map(s => Number(s.rate || 0)))].sort((a, b) => a - b);
     const SH = 8; // ชั่วโมงต่อเวร
     const aut = {}; (m.autopsy || []).forEach(a => { const k = a.d + '|' + a.key; aut[k] = (aut[k] || 0) + (Number(a.h) || 1); });
     const cnt = {}; // nick → rate → day → {n: เวรเต็ม, p: เวรถูกหัก, hrs: ชั่วโมงที่เหลือ}
