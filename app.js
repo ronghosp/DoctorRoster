@@ -273,7 +273,7 @@
     if (!from) return null;
     return from <= to ? { from, to, name: n || '7 วันอันตราย' } : { from: to, to: from, name: n || '7 วันอันตราย' };
   }
-  const isOpd = s => /^OPD/.test(s.group || '') || s.key === 'OPD';
+  const isOpd = s => s.key === 'OPD' || /^OPD/.test(s.group || '') || String(s.group || '').trim() === 'ER2';
   const periodDays = k => { const a = []; for (let d = 1; d <= nDays(k); d++) if (periodOf(k, d)) a.push(d); return a; };
   const periods = () => (S.settings.periods || []).map(parsePeriod).filter(Boolean);
   const dkey = (k, d) => k + '-' + String(d).padStart(2, '0');
@@ -342,7 +342,7 @@
     markDirty(); checkConflicts();
   });
   // รูปแบบเวร: วันธรรมดา 1 คน = ER บ่าย→ดึก · วันหยุด = ER เช้า→บ่าย (เลือกเช้าแล้วบ่ายตาม แก้บ่ายแยกได้) และ วอร์ด เช้า+บ่าย แล้วต่อ ER ดึก
-  // ช่วง 7 วันอันตราย: ER เช้า→บ่าย · วอร์ด เช้า+บ่าย+ดึก (คนเดียว) · ER ดึก และ ER เช้าคนที่ 2 (ช่อง OPD นอกเวลา) เลือกแยก
+  // ช่วง 7 วันอันตราย: ER เช้า→บ่าย · วอร์ด เช้า+บ่าย+ดึก (คนเดียว) · ER ดึก และ ER เช้าคนที่ 2 (ช่อง ER2) เลือกแยก
   function nightLinks(d, k) {
     // ช่วง 7 วันอันตราย: แพทย์วอร์ดวันที่ d อยู่ 8.30-00.30 แล้วต่อดึก 00.30-08.30 ของวันถัดไป (ช่องดึกแถวเดียวกัน)
     // วันสุดท้ายของช่วงยังใส่ชื่อในตารางตามที่แพทย์คุ้นเคย แต่ตารางคิดเงินไม่นับ (ดู wnUnpaid)
@@ -832,7 +832,7 @@
     $('sTitle').textContent = 'สรุปค่าตอบแทนเวรแพทย์นอกเวลาราชการ ' + label(k) + rgTxt;
     const [sy, sm] = k.split('-').map(Number), spk = sm === 1 ? key(sy - 1, 12) : key(sy, sm - 1);
     $('sNote').textContent = `เวรดึก: วันที่ 1 นับตามชื่อที่ยกมาจากเดือน ${label(spk)}${Object.keys(carry).length ? '' : ' (ยังไม่มีข้อมูล — กรอกที่หน้าเวรนอกเวลา)'} · ผู้อยู่เวรดึกของวันที่ ${last} นับเป็นค่าตอบแทนเดือนถัดไป` +
-      (monthHasPeriod(k) ? ` · ช่วง 7 วันอันตราย: ${periodsText(k)} — ช่อง OPD นอกเวลา = ER เช้าคนที่ 2 (ไฟล์ Excel หลักฐานการจ่าย ER นับรวมให้) · ดึกวอร์ดคืนวันสุดท้ายของช่วงไม่นับเงิน` : '');
+      (monthHasPeriod(k) ? ` · ช่วง 7 วันอันตราย: ${periodsText(k)} — ช่อง ER2 = ER เช้าคนที่ 2 (ไฟล์ Excel หลักฐานการจ่าย ER นับรวมให้) · ดึกวอร์ดคืนวันสุดท้ายของช่วงไม่นับเงิน` : '');
     const hol = m ? (m.holidays || []).filter(d => d >= from && d <= to).length : 0;
     $('kpis').innerHTML = [['รวมค่าตอบแทน', fmt(gAmt) + ' ฿'], ['จำนวนเวรทั้งหมด', gCnt], ['แพทย์ที่ขึ้นเวร', names.length + ' คน'], ['วันหยุดในช่วงนี้', hol + ' วัน']]
       .map(([a, b]) => `<div class="kpi"><span>${a}</span><b>${b}</b></div>`).join('');
@@ -1037,7 +1037,9 @@
   function normSettings(s) {
     const d = DEFAULT_SETTINGS(); s = s || {};
     // v1.4.1: ช่วง 7 วันอันตรายใช้ช่อง OPD นอกเวลาเป็น ER เช้าคนที่ 2 → เอาเวร EM2 ที่ v1.4.0 เพิ่มไว้ออก
-    const shifts = ((s.shifts && s.shifts.length) ? s.shifts : d.shifts).filter(x => !(x.key === 'EM2' && x.period));
+    const shifts = ((s.shifts && s.shifts.length) ? s.shifts : d.shifts).filter(x => !(x.key === 'EM2' && x.period))
+      // v1.4.4: เปลี่ยนชื่อช่อง "OPD นอกเวลา" เป็น "ER2" (แสดงผลเท่านั้น — key/อัตรา/คอลัมน์เดิม)
+      .map(x => (x.key === 'OPD' && String(x.group || '').trim() === 'OPD นอกเวลา') ? Object.assign({}, x, { group: 'ER2' }) : x);
     return { periods: Array.isArray(s.periods) ? s.periods : d.periods, hospital: s.hospital || d.hospital, title: s.title || d.title, font: s.font || 'Sarabun', doctors: s.doctors || d.doctors, shifts, rooms: (s.rooms && s.rooms.length) ? s.rooms.map(r => r.fixed === undefined ? Object.assign({}, r, { fixed: (d.rooms.find(x => x.k === r.k) || {}).fixed || '' }) : r) : d.rooms, leaveCsvCol: s.leaveCsvCol || 'AA', holidays: s.holidays || d.holidays, pay: PayExport.normPay(s.pay), doctorInfo: PayExport.normInfo(s) };
   }
   function DEFAULT_SETTINGS() {
@@ -1048,7 +1050,7 @@
         { key: 'WM', group: 'แพทย์วอร์ด', sub: 'IPD/LR', label: 'เช้า', time: '8.30-16.30', rate: 1200, csvCol: 'T', active: true },
         { key: 'WA', group: 'แพทย์วอร์ด', sub: 'IPD/LR', label: 'บ่าย', time: '16.30-00.30', rate: 1200, csvCol: 'U', active: true },
         { key: 'WN', group: 'แพทย์วอร์ด', sub: 'IPD/LR', label: 'ดึก', time: '00.30-08.30', rate: 1200, csvCol: 'Z', active: true },
-        { key: 'OPD', group: 'OPD นอกเวลา', sub: '', label: '', time: '8.30-16.30', rate: 2200, csvCol: 'V', active: true },
+        { key: 'OPD', group: 'ER2', sub: '', label: '', time: '8.30-16.30', rate: 2200, csvCol: 'V', active: true },
         { key: 'EM', group: 'แพทย์เวร', sub: 'ER', label: 'เช้า', time: '8.30-16.30', rate: 2200, csvCol: 'W', active: true },
         { key: 'EA', group: 'แพทย์เวร', sub: 'ER', label: 'บ่าย', time: '16.30-00.30', rate: 2200, csvCol: 'X', active: true },
         { key: 'EN', group: 'แพทย์เวร', sub: 'ER', label: 'ดึก', time: '00.30-08.30', rate: 1200, csvCol: 'Y', active: true }

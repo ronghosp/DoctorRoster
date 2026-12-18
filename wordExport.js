@@ -8,15 +8,17 @@
    * @param o      { settings, month:{month,days,holidays,note} }
    * @returns      docx.Document
    */
+  // ช่อง ER2 (เดิมชื่อ "OPD นอกเวลา") ดูจาก key 'OPD' เป็นหลัก
+  const isOpd = s => s.key === 'OPD' || /^OPD/.test(s.group || '') || String(s.group || '').trim() === 'ER2';
   function buildRosterDoc(D, o) {
     const st = o.settings, m = o.month;
     const FONT = st.font || DEFAULT_FONT;
-    // แบบฟอร์ม Word: ตัด OPD นอกเวลา + เวรดึกฝั่งวอร์ด (WN) และเรียงเวร ER เป็น ดึก-เช้า-บ่าย
+    // แบบฟอร์ม Word: ตัดช่อง ER2 (เดิม OPD นอกเวลา) + เวรดึกฝั่งวอร์ด (WN) และเรียงเวร ER เป็น ดึก-เช้า-บ่าย
     // เวรดึกวอร์ด (WN) แสดงเมื่อเดือนนั้นมีคนอยู่เวรนี้ (เช่น ช่วง 7 วันอันตราย) — เดือนปกติตัดออกเหมือนเดิม
     const hasVal = k => Object.keys(m.days || {}).some(d => ((m.days || {})[d] || {})[k]) || !!(o.firstNight || {})[k];
-    const shifts = st.shifts.filter(s => s.active !== false && !s.period && !(WORD_SKIP.includes(s.key) && !(s.key === 'WN' && hasVal('WN'))) && !/^OPD/.test(s.group || ''));
+    const shifts = st.shifts.filter(s => s.active !== false && !s.period && !(WORD_SKIP.includes(s.key) && !(s.key === 'WN' && hasVal('WN'))) && !isOpd(s));
     const pDays = new Set((o.periodDays || []).map(Number));
-    const opdKeys = st.shifts.filter(s => s.active !== false && /^OPD/.test(s.group || '')).map(s => s.key);
+    const opdKeys = st.shifts.filter(s => s.active !== false && isOpd(s)).map(s => s.key);
     // เวรเฉพาะช่วง 7 วันอันตราย (เช่น ER เช้า คนที่ 2) ไม่เพิ่มคอลัมน์ — ใส่ชื่อต่อในคอลัมน์เวรเดียวกัน (กลุ่ม/เวลาเดียวกัน) เป็น "ก / ข"
     const extra = {};
     st.shifts.filter(s => s.active !== false && s.period).forEach(p => {

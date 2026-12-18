@@ -10,6 +10,8 @@
   const TH_M = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
   const isNight = s => /^0?0[.:]?30/.test(String(s.time || '').trim());
   const isEr = s => s.active !== false && (s.sub === 'ER' || /(^|\s)ER(\s|$)/.test(s.group || ''));
+  // ช่อง ER2 (v1.4.4: เดิมชื่อ "OPD นอกเวลา") — ดูจาก key 'OPD' เป็นหลัก ชื่อกลุ่มเปลี่ยนได้โดยไม่กระทบการคิดเงิน
+  const isOpd = s => s.key === 'OPD' || /^OPD/.test(s.group || '') || String(s.group || '').trim() === 'ER2';
 
   const DEFAULT_PAY = () => ({
     title: 'หลักฐานการจ่ายเงินค่าตอบแทนการปฏิบัติงานนอกเวลาราชการ',
@@ -46,9 +48,9 @@
     // เวรที่ติ๊ก "เฉพาะ 7 วันอันตราย" นับเฉพาะเดือนที่มีคนอยู่เวรนั้น
     const used = k => Object.keys(days).some(d => +d > 0 && (days[d] || {})[k]) || !!first[k];
     const shifts = st.shifts.filter(s => isEr(s) && (!s.period || used(s.key)));
-    // ช่วง 7 วันอันตราย (o.periodDays): ช่อง OPD นอกเวลา = ER เช้าคนที่ 2 → นับในแบบฟอร์ม ER เฉพาะวันในช่วง
+    // ช่วง 7 วันอันตราย (o.periodDays): ช่อง ER2 = ER เช้าคนที่ 2 → นับในแบบฟอร์ม ER เฉพาะวันในช่วง
     const pDays = new Set((o.periodDays || []).map(Number));
-    const opd = st.shifts.filter(s => s.active !== false && !isEr(s) && /^OPD/.test(s.group || s.key || '') && [...pDays].some(d => (days[d] || {})[s.key]));
+    const opd = st.shifts.filter(s => s.active !== false && !isEr(s) && isOpd(s) && [...pDays].some(d => (days[d] || {})[s.key]));
     const rates = [...new Set(shifts.concat(opd).map(s => Number(s.rate || 0)))].sort((a, b) => a - b);
     const SH = 8; // ชั่วโมงต่อเวร
     const aut = {}; (m.autopsy || []).forEach(a => { const k = a.d + '|' + a.key; aut[k] = (aut[k] || 0) + (Number(a.h) || 1); });
@@ -197,7 +199,7 @@
     return { wb, data: R };
   }
 
-  const api = { buildErPayWorkbook, erPayData, bahtText, normPay, normInfo, DEFAULT_PAY, isEr };
+  const api = { buildErPayWorkbook, erPayData, bahtText, normPay, normInfo, DEFAULT_PAY, isEr, isOpd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PayExport = api;
 })(this);
