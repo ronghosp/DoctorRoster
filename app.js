@@ -278,6 +278,8 @@
   const periods = () => (S.settings.periods || []).map(parsePeriod).filter(Boolean);
   const dkey = (k, d) => k + '-' + String(d).padStart(2, '0');
   const periodOf = (k, d) => { const t = dkey(k, d), p = periods().find(x => t >= x.from && t <= x.to); return p ? p.name : ''; };
+  // คืนหลังวันที่ d (00.30 ของวันถัดไป) ยังอยู่ในช่วงไหม → มีเวรดึกวอร์ดเฉพาะคืนที่วันถัดไปยังอยู่ในช่วง
+  const nightInPeriod = (k, d) => { d = Number(d); if (d < nDays(k)) return !!periodOf(k, d + 1); const [y, m] = k.split('-').map(Number); return !!periodOf(m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`, 1); };
   const monthHasPeriod = k => periods().some(p => p.from.slice(0, 7) <= k && p.to.slice(0, 7) >= k);
   function groupRuns(arr, f) { const o = []; arr.forEach(x => { const k = f(x) || ''; if (o.length && o[o.length - 1].key === k) o[o.length - 1].items.push(x); else o.push({ key: k, items: [x] }); }); return o; }
 
@@ -314,7 +316,8 @@
         const v = day[s.key] || '';
         if (s.period && !pd && !v) { h += '<td class="na" title="ใช้เฉพาะช่วง 7 วันอันตราย">–</td>'; return; }
         const list = v && !docs.includes(v) ? docs.concat([v]) : docs;
-        h += `<td${bgAttr(v)}${pd && isOpd(s) ? ' class="dzc" title="ช่วง 7 วันอันตราย: ช่องนี้ = ER เช้า คนที่ 2"' : ''}><select data-k="${s.key}" ${editable ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}${onLeave(n, d) ? ' (ลา)' : ''}</option>`).join('')}</select></td>`;
+        const wnOut = pd && s.key === 'WN' && !nightInPeriod(k, d);
+        h += `<td${bgAttr(v)}${pd && isOpd(s) ? ' class="dzc" title="ช่วง 7 วันอันตราย: ช่องนี้ = ER เช้า คนที่ 2"' : wnOut ? ` class="${v ? 'dzx' : ''}" title="คืนนี้พ้นช่วง 7 วันอันตรายแล้ว ไม่มีเวรดึกวอร์ด${v ? ' — ลบชื่อออก' : ''}"` : ''}><select data-k="${s.key}" ${editable ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}${onLeave(n, d) ? ' (ลา)' : ''}</option>`).join('')}</select></td>`;
       });
       const lvs = Object.keys(S.cur.leave || {}).filter(n => onLeave(n, d));
       h += `<td class="leave noprint" ${editable ? 'title="คลิกเพื่อแก้ผู้ลา (รวมวันหยุด)"' : ''}>${lvs.map(n => `<span class="chip">${esc(n)}</span>`).join('') || (editable ? '<span class="hint">+</span>' : '')}</td></tr>`;
@@ -339,7 +342,9 @@
   // รูปแบบเวร: วันธรรมดา 1 คน = ER บ่าย→ดึก · วันหยุด = ER เช้า→บ่าย (เลือกเช้าแล้วบ่ายตาม แก้บ่ายแยกได้) และ วอร์ด เช้า+บ่าย แล้วต่อ ER ดึก
   // ช่วง 7 วันอันตราย: ER เช้า→บ่าย · วอร์ด เช้า+บ่าย+ดึก (คนเดียว) · ER ดึก และ ER เช้าคนที่ 2 (ช่อง OPD นอกเวลา) เลือกแยก
   function nightLinks(d, k) {
-    if (periodOf(S.cur.month, d)) return { EM: ['EA'], WM: ['WA', 'WN'], WA: ['WM', 'WN'] }[k] || [];
+    // ช่วง 7 วันอันตราย: แพทย์วอร์ดวันที่ d อยู่ 8.30-00.30 แล้วต่อดึก 00.30-08.30 ของวันถัดไป (ช่องดึกแถวเดียวกัน)
+    // วันสุดท้ายของช่วง คืนนั้นพ้นช่วงแล้ว → ไม่มีเวรดึกวอร์ด
+    if (periodOf(S.cur.month, d)) { const wn = nightInPeriod(S.cur.month, d) ? ['WN'] : []; return { EM: ['EA'], WM: ['WA'].concat(wn), WA: ['WM'].concat(wn) }[k] || []; }
     const hol = S.cur.holidays.map(Number).includes(Number(d));
     if (!hol) return k === 'EA' ? ['EN'] : [];
     return { EM: ['EA'], WM: ['WA', 'EN'], WA: ['WM', 'EN'] }[k] || []; // ER: เช้า→บ่าย (เวรคู่) แต่แก้บ่ายแยกได้
