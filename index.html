@@ -75,7 +75,6 @@ table.g tr.hol td{background:var(--hol)}
 table.g tr.hol td.d{color:var(--red)}
 table.g tr.dz td.d{box-shadow:inset 4px 0 0 #ea580c}
 table.g td.d .dzb{display:block;margin-top:2px;font-size:10.5px;font-weight:600;color:#c2410c;background:#ffedd5;border-radius:6px;padding:0 4px;white-space:nowrap}
-table.g td.dzx{box-shadow:inset 0 0 0 2px #dc2626}
 table.g tr.dz td.dzc{box-shadow:inset 0 0 0 2px #fdba74}
 table.g td.na{color:#cbd5e1;background:repeating-linear-gradient(135deg,#f8fafc,#f8fafc 6px,#f1f5f9 6px,#f1f5f9 12px)}
 table.g td select{width:100%;min-width:96px;border:1px solid transparent;background:transparent;padding:5px 2px;border-radius:8px;text-align:center;text-align-last:center;cursor:pointer}
@@ -414,7 +413,7 @@ table.pa .sep{border-left:2px solid #0f172a}
         <ol>
           <li>กำหนดวันที่ของช่วงที่ ตั้งค่า → วันหยุด → "ช่วง 7 วันอันตราย" (ตั้งไว้แล้ว: ปีใหม่ 31 ธ.ค. 69 – 3 ม.ค. 70 · สงกรานต์ให้เพิ่มเองเมื่อทราบวัน)</li>
           <li>วันในช่วงนี้มีแถบส้ม "7 วันอันตราย" ที่หน้าเวรนอกเวลา · ใส่ <b>ER เช้าคนที่ 2 ในช่อง OPD นอกเวลา</b></li>
-          <li>เลือกแพทย์วอร์ดช่องเช้าครั้งเดียว ระบบใส่บ่ายและ <b>ดึกวอร์ด</b> ให้คนเดียวกัน (อยู่ 8.30-00.30 แล้วต่อดึก 00.30-08.30 ของวันถัดไป จึงไม่มีดึกวอร์ดในแถววันสุดท้ายของช่วง) · ER เช้า → บ่ายตาม · <b>ER ดึก</b> เลือกแยก (แก้แต่ละช่องได้) · เวรดึก ER และวอร์ดได้คนละ 1,200 บาท</li>
+          <li>เลือกแพทย์วอร์ดช่องเช้าครั้งเดียว ระบบใส่บ่ายและ <b>ดึกวอร์ด</b> ให้คนเดียวกัน (อยู่ 8.30-00.30 แล้วต่อดึก 00.30-08.30 ของวันถัดไป · ชื่อในช่องดึกวอร์ดของวันสุดท้ายของช่วงยังแสดงในตาราง แต่ไม่นับเงิน เพราะคืนนั้นพ้นช่วงแล้ว) · ER เช้า → บ่ายตาม · <b>ER ดึก</b> เลือกแยก (แก้แต่ละช่องได้) · เวรดึก ER และวอร์ดได้คนละ 1,200 บาท</li>
           <li>หน้าสรุปนับทุกเวรรวมดึกวอร์ด · ไฟล์ Excel หลักฐานการจ่าย ER นับช่อง OPD ในช่วงนี้เป็น ER เช้า · เวรดึกคืน 31 ธ.ค. นับเป็นเดือน ม.ค. ตามกติกาเดิม · ไฟล์ Word แสดง ER เช้า 2 คนในช่องเดียว "ก / ข" และมีคอลัมน์ดึกวอร์ดในเดือนที่มีเวรนี้</li>
         </ol>
       </div>
@@ -425,12 +424,12 @@ table.pa .sep{border-left:2px solid #0f172a}
 <div id="toast"></div>
 <div id="busy" class="hidden"><div class="spin"></div></div>
 
-<script src="config.js?v=20261218a"></script>
+<script src="config.js?v=20261218b"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
-<script src="wordExport.js?v=20261218a"></script>
+<script src="wordExport.js?v=20261218b"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-<script src="payExport.js?v=20261218a"></script>
-<script src="app.js?v=20261218a"></script>
+<script src="payExport.js?v=20261218b"></script>
+<script src="app.js?v=20261218b"></script>
 <div id="printAll"></div>
 </body>
 </html>

@@ -280,6 +280,8 @@
   const periodOf = (k, d) => { const t = dkey(k, d), p = periods().find(x => t >= x.from && t <= x.to); return p ? p.name : ''; };
   // คืนหลังวันที่ d (00.30 ของวันถัดไป) ยังอยู่ในช่วงไหม → มีเวรดึกวอร์ดเฉพาะคืนที่วันถัดไปยังอยู่ในช่วง
   const nightInPeriod = (k, d) => { d = Number(d); if (d < nDays(k)) return !!periodOf(k, d + 1); const [y, m] = k.split('-').map(Number); return !!periodOf(m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`, 1); };
+  // ดึกวอร์ดที่นับในวันที่ d (00.30 ของวันที่ d) มาจากแถววันสุดท้ายของช่วง → คืนนั้นพ้นช่วงแล้ว ไม่จ่าย
+  const wnUnpaid = (k, d) => { if (periodOf(k, d)) return false; if (d > 1) return !!periodOf(k, d - 1); const [y, m] = k.split('-').map(Number); const pk = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; return !!periodOf(pk, nDays(pk)); };
   const monthHasPeriod = k => periods().some(p => p.from.slice(0, 7) <= k && p.to.slice(0, 7) >= k);
   function groupRuns(arr, f) { const o = []; arr.forEach(x => { const k = f(x) || ''; if (o.length && o[o.length - 1].key === k) o[o.length - 1].items.push(x); else o.push({ key: k, items: [x] }); }); return o; }
 
@@ -317,7 +319,7 @@
         if (s.period && !pd && !v) { h += '<td class="na" title="ใช้เฉพาะช่วง 7 วันอันตราย">–</td>'; return; }
         const list = v && !docs.includes(v) ? docs.concat([v]) : docs;
         const wnOut = pd && s.key === 'WN' && !nightInPeriod(k, d);
-        h += `<td${bgAttr(v)}${pd && isOpd(s) ? ' class="dzc" title="ช่วง 7 วันอันตราย: ช่องนี้ = ER เช้า คนที่ 2"' : wnOut ? ` class="${v ? 'dzx' : ''}" title="คืนนี้พ้นช่วง 7 วันอันตรายแล้ว ไม่มีเวรดึกวอร์ด${v ? ' — ลบชื่อออก' : ''}"` : ''}><select data-k="${s.key}" ${editable ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}${onLeave(n, d) ? ' (ลา)' : ''}</option>`).join('')}</select></td>`;
+        h += `<td${bgAttr(v)}${pd && isOpd(s) ? ' class="dzc" title="ช่วง 7 วันอันตราย: ช่องนี้ = ER เช้า คนที่ 2"' : wnOut ? ' title="คืนนี้พ้นช่วง 7 วันอันตรายแล้ว: แสดงในตารางได้ แต่ตารางคิดเงินไม่นับเวรนี้"' : ''}><select data-k="${s.key}" ${editable ? '' : 'disabled class="ro"'}><option value=""></option>${list.map(n => `<option value="${esc(n)}"${n === v ? ' selected' : ''}>${esc(n)}${onLeave(n, d) ? ' (ลา)' : ''}</option>`).join('')}</select></td>`;
       });
       const lvs = Object.keys(S.cur.leave || {}).filter(n => onLeave(n, d));
       h += `<td class="leave noprint" ${editable ? 'title="คลิกเพื่อแก้ผู้ลา (รวมวันหยุด)"' : ''}>${lvs.map(n => `<span class="chip">${esc(n)}</span>`).join('') || (editable ? '<span class="hint">+</span>' : '')}</td></tr>`;
@@ -343,8 +345,8 @@
   // ช่วง 7 วันอันตราย: ER เช้า→บ่าย · วอร์ด เช้า+บ่าย+ดึก (คนเดียว) · ER ดึก และ ER เช้าคนที่ 2 (ช่อง OPD นอกเวลา) เลือกแยก
   function nightLinks(d, k) {
     // ช่วง 7 วันอันตราย: แพทย์วอร์ดวันที่ d อยู่ 8.30-00.30 แล้วต่อดึก 00.30-08.30 ของวันถัดไป (ช่องดึกแถวเดียวกัน)
-    // วันสุดท้ายของช่วง คืนนั้นพ้นช่วงแล้ว → ไม่มีเวรดึกวอร์ด
-    if (periodOf(S.cur.month, d)) { const wn = nightInPeriod(S.cur.month, d) ? ['WN'] : []; return { EM: ['EA'], WM: ['WA'].concat(wn), WA: ['WM'].concat(wn) }[k] || []; }
+    // วันสุดท้ายของช่วงยังใส่ชื่อในตารางตามที่แพทย์คุ้นเคย แต่ตารางคิดเงินไม่นับ (ดู wnUnpaid)
+    if (periodOf(S.cur.month, d)) return { EM: ['EA'], WM: ['WA', 'WN'], WA: ['WM', 'WN'] }[k] || [];
     const hol = S.cur.holidays.map(Number).includes(Number(d));
     if (!hol) return k === 'EA' ? ['EN'] : [];
     return { EM: ['EA'], WM: ['WA', 'EN'], WA: ['WM', 'EN'] }[k] || []; // ER: เช้า→บ่าย (เวรคู่) แต่แก้บ่ายแยกได้
@@ -810,7 +812,7 @@
     const carry = m ? Object.assign({}, (m.days || {})[0] || {}, (S.cur && S.cur.month === k ? S.prevNight : await prevMonthNight(k)) || {}) : {};
     if (m) for (let d = from; d <= to; d++) {
       const day = (m.days || {})[d] || {}, prev = d === 1 ? carry : ((m.days || {})[d - 1] || {});
-      shifts.forEach(s => { const n = WordExport.isNight(s) ? prev[s.key] : day[s.key]; if (n) { rows[n] = rows[n] || {}; rows[n][s.key] = (rows[n][s.key] || 0) + 1; } });
+      shifts.forEach(s => { const n = WordExport.isNight(s) ? (s.key === 'WN' && wnUnpaid(k, d) ? '' : prev[s.key]) : day[s.key]; if (n) { rows[n] = rows[n] || {}; rows[n][s.key] = (rows[n][s.key] || 0) + 1; } });
     }
     const order = S.settings.doctors;
     const names = Object.keys(rows).sort((a, b) => (order.indexOf(a) + 1 || 999) - (order.indexOf(b) + 1 || 999));
@@ -830,7 +832,7 @@
     $('sTitle').textContent = 'สรุปค่าตอบแทนเวรแพทย์นอกเวลาราชการ ' + label(k) + rgTxt;
     const [sy, sm] = k.split('-').map(Number), spk = sm === 1 ? key(sy - 1, 12) : key(sy, sm - 1);
     $('sNote').textContent = `เวรดึก: วันที่ 1 นับตามชื่อที่ยกมาจากเดือน ${label(spk)}${Object.keys(carry).length ? '' : ' (ยังไม่มีข้อมูล — กรอกที่หน้าเวรนอกเวลา)'} · ผู้อยู่เวรดึกของวันที่ ${last} นับเป็นค่าตอบแทนเดือนถัดไป` +
-      (monthHasPeriod(k) ? ` · ช่วง 7 วันอันตราย: ${periodsText(k)} — ช่อง OPD นอกเวลา = ER เช้าคนที่ 2 (ไฟล์ Excel หลักฐานการจ่าย ER นับรวมให้)` : '');
+      (monthHasPeriod(k) ? ` · ช่วง 7 วันอันตราย: ${periodsText(k)} — ช่อง OPD นอกเวลา = ER เช้าคนที่ 2 (ไฟล์ Excel หลักฐานการจ่าย ER นับรวมให้) · ดึกวอร์ดคืนวันสุดท้ายของช่วงไม่นับเงิน` : '');
     const hol = m ? (m.holidays || []).filter(d => d >= from && d <= to).length : 0;
     $('kpis').innerHTML = [['รวมค่าตอบแทน', fmt(gAmt) + ' ฿'], ['จำนวนเวรทั้งหมด', gCnt], ['แพทย์ที่ขึ้นเวร', names.length + ' คน'], ['วันหยุดในช่วงนี้', hol + ' วัน']]
       .map(([a, b]) => `<div class="kpi"><span>${a}</span><b>${b}</b></div>`).join('');
