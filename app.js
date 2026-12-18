@@ -777,14 +777,108 @@
     }
     h += '</tbody></table>';
     const hosp = (S.settings && S.settings.hospital) || '';
-    $('printAll').innerHTML = `<h3>ตารางเวรแพทย์ในเวลาและนอกเวลาราชการ ${esc(hosp)}</h3><div class="sub">เดือน ${esc(label(k))}</div>` + h +
+    showPrint(`<h3>ตารางเวรแพทย์ในเวลาและนอกเวลาราชการ ${esc(hosp)}</h3><div class="sub">เดือน ${esc(label(k))}</div>` + h +
       (S.cur.note ? `<div class="sub" style="text-align:left;margin-top:4px">แพทย์ ANC: ${esc(S.cur.note)}</div>` : '') +
-      (monthHasPeriod(k) ? `<div class="sub" style="text-align:left;margin-top:2px">* ช่วง 7 วันอันตราย (${esc(periodsText(k))})</div>` : '');
+      (monthHasPeriod(k) ? `<div class="sub" style="text-align:left;margin-top:2px">* ช่วง 7 วันอันตราย (${esc(periodsText(k))})</div>` : ''), 'landscape');
+  }
+
+  // ===== v1.5.0: พิมพ์ให้จบใน A4 หน้าเดียว (ย่อ/ขยายอัตโนมัติ) =====
+  const PAGE_MM = { portrait: [194, 281], landscape: [281, 194] }; // A4 หักขอบ 8 มม.
+  async function showPrint(html, orient) {
+    const box = $('printAll'), mm = 96 / 25.4, [pw, ph] = PAGE_MM[orient] || PAGE_MM.landscape;
+    try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) { }
+    box.innerHTML = html;
+    let st = $('pageSize'); if (!st) { st = document.createElement('style'); st.id = 'pageSize'; document.head.appendChild(st); }
+    st.textContent = `@media print{@page{size:A4 ${orient};margin:8mm}}`;
+    const avail = ph * mm * 0.97, rows = [...box.querySelectorAll('tbody tr')];
+    const measure = w => { box.style.cssText = `display:block;position:absolute;left:-20000px;top:0;width:${w}px`; return box.scrollHeight; };
+    let z = 1, h = measure(pw * mm);
+    for (let i = 0; i < 4 && h * z > avail; i++) { z = Math.min(1, avail / h); h = measure(pw * mm / z); }
+    if (z >= 1 && h < avail && rows.length) { // ตารางสั้น → ขยายความสูงแถวให้เต็มหน้า อ่านง่ายขึ้น
+      const extra = Math.min((avail - h) / rows.length, 16);
+      rows.forEach(tr => tr.style.height = (tr.getBoundingClientRect().height + extra) + 'px');
+    }
+    box.style.cssText = `width:${(pw * mm / z).toFixed(1)}px` + (z < 1 ? `;zoom:${z.toFixed(3)}` : '');
     document.body.classList.add('printall');
-    const done = () => { document.body.classList.remove('printall'); $('printAll').innerHTML = ''; window.removeEventListener('afterprint', done); };
+    const done = () => { document.body.classList.remove('printall'); box.innerHTML = ''; box.style.cssText = ''; st.textContent = ''; window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
     setTimeout(() => print(), 50);
+    return z;
   }
+
+  // ===== ตาราง (model) ใช้ร่วมกันระหว่างการพิมพ์ 1 หน้า และรูป PNG =====
+  const leaveOn = d => Object.keys(S.cur.leave || {}).filter(n => onLeave(n, d));
+  function periodNotes(k) { return monthHasPeriod(k) ? ['* ช่วง 7 วันอันตราย (' + periodsText(k) + ')'] : []; }
+  function nightModel() {
+    const k = S.cur.month, shifts = activeShifts(), hol = new Set(S.cur.holidays.map(Number)), hosp = (S.settings && S.settings.hospital) || '';
+    const r1 = [{ t: 'วันที่', rs: 3 }], r2 = [], r3 = [];
+    groupRuns(shifts, s => s.group).forEach(g => {
+      if (g.items.some(s => s.sub)) { r1.push({ t: g.key, cs: g.items.length }); groupRuns(g.items, s => s.sub).forEach(sg => r2.push({ t: sg.key, cs: sg.items.length })); }
+      else r1.push({ t: g.key, cs: g.items.length, rs: 2 });
+    });
+    r1.push({ t: 'ผู้ลา', rs: 3, sep: true });
+    shifts.forEach(s => r3.push({ t: (s.label ? s.label + '\n' : '') + s.time }));
+    const body = [];
+    for (let d = 1; d <= nDays(k); d++) {
+      const day = S.cur.days[d] || {}, pd = periodOf(k, d);
+      const cells = [{ t: d + (pd ? '*' : ''), wd: TH_D[wday(k, d)], date: true }];
+      shifts.forEach(s => cells.push({ t: day[s.key] || '', bg: tint(docColor(day[s.key])) }));
+      cells.push({ t: leaveOn(d).join(', '), left: true, small: true, sep: true });
+      body.push({ hol: hol.has(d), cells });
+    }
+    return {
+      title: ((S.settings && S.settings.title) || 'ตารางเวรแพทย์นอกเวลาราชการ') + ' ' + hosp, sub: 'เดือน ' + label(k),
+      colW: [7].concat(shifts.map(() => 10), [16]), head: [r1, r2, r3], body, pngW: 1100,
+      notes: (S.cur.note ? ['แพทย์ ANC: ' + S.cur.note] : []).concat(periodNotes(k))
+    };
+  }
+  function dayModel() {
+    const k = S.cur.month, rooms = activeRooms(), hol = new Set(S.cur.holidays.map(Number)), hosp = (S.settings && S.settings.hospital) || '';
+    const head = [
+      [{ t: 'วันที่', rs: 3 }].concat(rooms.map(r => ({ t: r.name + (r.room ? '\n' + r.room : ''), cs: 2 })), [{ t: 'ผู้ลา', rs: 3, sep: true }]),
+      rooms.map(r => ({ t: r.duty || '', cs: 2 })),
+      [].concat(...rooms.map(() => [{ t: 'เช้า' }, { t: 'บ่าย' }]))
+    ];
+    const body = [];
+    for (let d = 1; d <= nDays(k); d++) {
+      const o = S.cur.dayDays[d] || {}, cells = [{ t: d, wd: TH_D[wday(k, d)], date: true }];
+      if (hol.has(d)) cells.push({ t: 'วันหยุด', cs: rooms.length * 2, muted: true, small: true });
+      else rooms.forEach(r => ['M', 'A'].forEach(hf => { const v = o[r.k + '_' + hf] || ''; cells.push({ t: v, bg: tint(docColor(v)) }); }));
+      cells.push({ t: leaveOn(d).join(', '), left: true, small: true, sep: true });
+      body.push({ hol: hol.has(d), cells });
+    }
+    return {
+      title: 'ตารางปฏิบัติงานแพทย์ในเวลาราชการ ' + hosp, sub: 'เดือน ' + label(k),
+      colW: [6].concat(rooms.map(() => [5, 5]).flat(), [11]), head, body, pngW: 1700, fontSize: 14, notes: []
+    };
+  }
+  function modelHtml(m) {
+    const sumW = m.colW.reduce((a, b) => a + b, 0);
+    const cell = (c, tag) => {
+      const cls = [c.sep ? 'sep' : '', c.left ? 'lv' : '', c.date ? 'd' : '', c.muted ? 'mu' : ''].filter(Boolean).join(' ');
+      const inner = c.date ? `${esc(c.t)}<small>${esc(c.wd)}</small>` : esc(c.t).replace(/\n/g, '<br>');
+      return `<${tag}${c.cs > 1 ? ` colspan="${c.cs}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${cls ? ` class="${cls}"` : ''}${c.bg ? ` style="background:${c.bg}"` : ''}>${inner}</${tag}>`;
+    };
+    return `<h3>${esc(m.title)}</h3><div class="sub">${esc(m.sub)}</div><table class="pa pm"><colgroup>${m.colW.map(w => `<col style="width:${(w / sumW * 100).toFixed(2)}%">`).join('')}</colgroup>` +
+      `<thead>${m.head.filter(r => r.length).map(r => `<tr>${r.map(c => cell(c, 'th')).join('')}</tr>`).join('')}</thead>` +
+      `<tbody>${m.body.map(r => `<tr class="${r.hol ? 'hol' : ''}">${r.cells.map(c => cell(c, 'td')).join('')}</tr>`).join('')}</tbody></table>` +
+      (m.notes || []).map(n => `<div class="sub" style="text-align:left;margin-top:3px">${esc(n)}</div>`).join('');
+  }
+  async function savePng(m, name) {
+    if (!window.TableImage) throw new Error('โหลดตัวสร้างรูปไม่สำเร็จ ลองรีเฟรชหน้าเว็บ');
+    try { await Promise.all(['400 16px Sarabun', '600 16px Sarabun', '700 16px Sarabun'].map(f => document.fonts.load(f))); } catch (e) { }
+    const cv = document.createElement('canvas');
+    window.TableImage.draw(m, cv, { scale: 2, width: m.pngW });
+    const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+    if (!blob) throw new Error('สร้างรูปไม่สำเร็จ');
+    download(blob, name);
+    if (S.dirty) toast('บันทึกรูปแล้ว — อย่าลืมกดบันทึกตาราง', 3500);
+  }
+  const monName = () => { const [y, m] = S.cur.month.split('-'); return TH_M[m - 1] + '_' + y; };
+  $('btnPrintN').onclick = () => { if (S.cur) showPrint(modelHtml(nightModel()), 'portrait'); };
+  $('btnPrintD').onclick = () => { if (S.cur) showPrint(modelHtml(dayModel()), 'landscape'); };
+  $('btnPngN').onclick = () => S.cur && run(() => savePng(nightModel(), `ตารางเวรนอกเวลา_${monName()}.png`));
+  $('btnPngD').onclick = () => S.cur && run(() => savePng(dayModel(), `ตารางเวรในเวลา_${monName()}.png`));
   const TH_MS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
   const thDate = t => { const [y, m, d] = t.split('-').map(Number); return d + ' ' + TH_MS[m - 1] + ' ' + String(y).slice(2); };
   const periodsText = k => periods().filter(p => p.from.slice(0, 7) <= k && p.to.slice(0, 7) >= k).map(p => `${p.name} ${thDate(p.from)} – ${thDate(p.to)}`).join(', ');

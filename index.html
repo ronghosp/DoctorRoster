@@ -189,6 +189,14 @@ table.pa tr.hol td{background:#fdecec}
 table.pa tr.hol td.d{color:#c00000}
 table.pa td.d small{font-weight:400;font-size:6.5pt;margin-left:2px}
 table.pa .sep{border-left:2px solid #0f172a}
+/* v1.5.0: พิมพ์ 1 หน้า (เวรนอกเวลา / เวรในเวลา) — ขนาดตัวอักษรตั้งต้น ระบบย่อ/ขยายให้พอดีหน้าเอง */
+table.pa.pm{font-size:11pt}
+table.pa.pm th{font-size:9.5pt;padding:2px 3px}
+table.pa.pm td{padding:2px 3px}
+table.pa.pm td.d{white-space:nowrap;font-weight:600}
+table.pa.pm td.d small{font-size:8.5pt;font-weight:400}
+table.pa.pm td.lv{font-size:9pt}
+table.pa.pm td.mu{color:#64748b;font-size:9pt}
 @media print{body.printall #app,body.printall #login{display:none!important}
   body.printall #printAll{display:block}
   body.printall{background:#fff}
@@ -278,7 +286,8 @@ table.pa .sep{border-left:2px solid #0f172a}
         <button class="btn dan ed" id="btnDayClear">ล้างตาราง</button>
         <button class="btn" id="btnDayWord">⬇ Word</button>
         <button class="btn pri" id="btnPrintAll" title="พิมพ์เวรในเวลา (A–S) + นอกเวลา (T–Z) ในตารางเดียว ผู้ลาอยู่คอลัมน์สุดท้าย">🖨 PDF รวม A–Z</button>
-        <button class="btn" onclick="print()">พิมพ์</button>
+        <button class="btn" id="btnPrintD" title="พิมพ์เวรในเวลาทั้งเดือนใน A4 แนวนอนหน้าเดียว">🖨 พิมพ์ 1 หน้า</button>
+        <button class="btn" id="btnPngD" title="บันทึกตารางเวรในเวลาทั้งเดือนเป็นรูป PNG (ส่งไลน์ได้)">🖼 บันทึก PNG</button>
       </div>
       <div class="gridwrap"><table class="dg" id="dgrid"></table></div>
       <div class="legend">
@@ -298,7 +307,8 @@ table.pa .sep{border-left:2px solid #0f172a}
         <button class="btn dan ed" id="btnClear">ล้างตาราง</button>
         <button class="btn" id="btnWord">⬇ Word</button>
         <button class="btn pri" id="btnPrintAll2" title="พิมพ์เวรในเวลา (A–S) + นอกเวลา (T–Z) ในตารางเดียว ผู้ลาอยู่คอลัมน์สุดท้าย">🖨 PDF รวม A–Z</button>
-        <button class="btn" onclick="print()">พิมพ์</button>
+        <button class="btn" id="btnPrintN" title="พิมพ์เวรนอกเวลาทั้งเดือนใน A4 แนวตั้งหน้าเดียว">🖨 พิมพ์ 1 หน้า</button>
+        <button class="btn" id="btnPngN" title="บันทึกตารางเวรนอกเวลาทั้งเดือนเป็นรูป PNG (ส่งไลน์ได้)">🖼 บันทึก PNG</button>
         <input type="file" id="fileCsv" accept=".csv,text/csv" class="hidden">
       </div>
       <div class="card hidden" id="firstNight" style="padding:10px 14px">
@@ -405,7 +415,7 @@ table.pa .sep{border-left:2px solid #0f172a}
           <li>เลือกเดือนที่ช่องด้านบน — ถ้ายังไม่มีข้อมูล ระบบสร้างตารางว่างพร้อมวันหยุด (เสาร์-อาทิตย์ + รายการวันหยุดในตั้งค่า)</li>
           <li>คลิกที่ตัวเลขวันที่เพื่อสลับวันหยุด/วันทำการ (เช่น วันหยุดพิเศษ)</li>
           <li>เลือกชื่อแพทย์ในแต่ละช่อง หรือกด <b>นำเข้า CSV จาก Excel</b> (บันทึกไฟล์ตารางเวรจาก Excel เป็น CSV UTF-8) ระบบอ่านคอลัมน์ A (วันที่) และคอลัมน์ตามที่ตั้งไว้ (T–Z)</li>
-          <li>กด <b>บันทึก</b> แล้วกด <b>⬇ Word</b> เพื่อได้ไฟล์ตารางเวรสำหรับลงนาม/ติดประกาศ</li>
+          <li>กด <b>บันทึก</b> แล้วกด <b>⬇ Word</b> เพื่อได้ไฟล์ตารางเวรสำหรับลงนาม/ติดประกาศ · <b>🖨 พิมพ์ 1 หน้า</b> = ตารางทั้งเดือนใน A4 แผ่นเดียว (เวรนอกเวลาแนวตั้ง เวรในเวลาแนวนอน) · <b>🖼 บันทึก PNG</b> = รูปตารางทั้งเดือนไว้ส่งไลน์</li>
           <li>หน้า <b>สรุปค่าตอบแทน</b> นับจำนวนเวรและคำนวณเงินรายคนตามอัตราในตั้งค่า (เลือกครึ่งเดือนได้)</li>
         </ol>
         <p class="hint">หากเปลี่ยนอัตราค่าตอบแทน ให้แก้ที่ ตั้งค่า → ประเภทเวร/อัตรา (มีผลกับการคำนวณทุกเดือน)</p>
@@ -424,12 +434,13 @@ table.pa .sep{border-left:2px solid #0f172a}
 <div id="toast"></div>
 <div id="busy" class="hidden"><div class="spin"></div></div>
 
-<script src="config.js?v=20261218c"></script>
+<script src="config.js?v=20261218d"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
-<script src="wordExport.js?v=20261218c"></script>
+<script src="wordExport.js?v=20261218d"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
-<script src="payExport.js?v=20261218c"></script>
-<script src="app.js?v=20261218c"></script>
+<script src="payExport.js?v=20261218d"></script>
+<script src="tableImage.js?v=20261218d"></script>
+<script src="app.js?v=20261218d"></script>
 <div id="printAll"></div>
 </body>
 </html>
